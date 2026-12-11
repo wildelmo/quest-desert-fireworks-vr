@@ -59,7 +59,7 @@ export const ITEM_TYPES = {
     size: 1.8, fuseTime: 3.6, thrust: 45, burnTime: 2.45, coast: 2.45,
     // dahlia twice: the grand shells are the display pieces, and the
     // long-ray dahlia is the postcard look they exist for
-    shells: ['peony', 'dahlia', 'dahlia', 'chrys', 'willow', 'palm', 'brocade', 'serpents', 'multibreak', 'kamuro', 'kamuro', 'ghost', 'timerain', 'horsetail', 'leaves', 'thousandbloom', 'strobewillow', 'spider', 'heart', 'smiley', 'star5', 'flare'],
+    shells: ['peony', 'dahlia', 'dahlia', 'corona', 'chrys', 'willow', 'palm', 'brocade', 'serpents', 'multibreak', 'kamuro', 'kamuro', 'ghost', 'timerain', 'horsetail', 'leaves', 'thousandbloom', 'strobewillow', 'spider', 'heart', 'smiley', 'star5', 'flare'],
     weight: 2,
   },
   fountain: {
@@ -248,7 +248,7 @@ class FlashPool {
    * four-second afterglow can no longer be round-robined away by a volley
    * of muzzle pops.
    */
-  flash(pos, color, intensity, dur = 0.45, sink = 0) {
+  flash(pos, color, intensity, dur = 0.45, sink = 0, age = 0) {
     let slot = null, weakest = Infinity;
     for (const s of this.lights) {
       if (s.peak === 0) { slot = s; break; }
@@ -264,7 +264,7 @@ class FlashPool {
     slot.peak = intensity;
     slot.dur = dur;
     slot.sink = sink;
-    slot.t = 0;
+    slot.t = age;
   }
 
   update(dt) {
@@ -276,9 +276,9 @@ class FlashPool {
       // phase 1: white-hot pop (~80ms half-life); phase 2: colored afterglow
       // that flickers like burning stars and fades out over the full dur
       const pop = Math.exp(-s.t * 9.0);
-      const glow = Math.exp(-n * 2.4) * (1 - n * n);
-      const flicker = 0.88 + Math.random() * 0.24;
-      s.light.intensity = s.peak * (pop + 0.24 * glow * flicker);
+      const glow = Math.exp(-n * 1.35) * (1 - n * n);
+      const flicker = 0.97 + Math.random() * 0.06;
+      s.light.intensity = s.peak * (pop + 0.38 * glow * flicker);
       s.light.color.copy(s.tail).lerp(s.hot, pop);
       s.light.position.y -= s.sink * dt;
     }
@@ -331,7 +331,7 @@ class FlashSprites {
     }
   }
 
-  burst(pos, color, size) {
+  burst(pos, color, size, age = 0) {
     // same policy as the light pool: free slot, else the most-faded one —
     // and a small flash never steals a big one mid-bloom
     let s = null, weakest = Infinity;
@@ -340,7 +340,7 @@ class FlashSprites {
       const left = c.to * Math.max(0, 1 - c.t / c.dur);
       if (left < weakest) { weakest = left; s = c; }
     }
-    if (s.sprite.visible && 20 * size <= weakest) return;
+    if (s.sprite.visible && 49 * size <= weakest) return;
     s.sprite.position.copy(pos);
     s.sprite.material.color.set(color);
     s.sprite.visible = true;
@@ -349,10 +349,10 @@ class FlashSprites {
     s.flare.material.color.set(color).lerp(FLASH_WHITE, 0.55);
     s.flare.material.rotation = randRange(-0.22, 0.22);
     s.flare.visible = true;
-    s.t = 0;
-    s.dur = 0.45;
+    s.t = age;
+    s.dur = 0.95 + size * 0.75;
     s.from = 2.5 * size;
-    s.to = 20 * size;
+    s.to = 49 * size;
     s.fw = 26 * size;
   }
 
@@ -368,9 +368,10 @@ class FlashSprites {
       }
       const k = 1 - Math.pow(1 - n, 3);
       s.sprite.scale.setScalar(s.from + (s.to - s.from) * k);
-      s.sprite.material.opacity = 0.9 * (1 - n);
+      s.sprite.material.opacity = (0.72 * Math.exp(-s.t * 9) + 0.24 * (1 - n)) * (1 - n);
+      s.sprite.position.addScaledVector(WIND, dt);
       // the anamorphic streak pops hard and dies faster than the glow ball
-      const fn = Math.min(1, n * 1.8);
+      const fn = Math.min(1, s.t * 4.0);
       s.flare.scale.set(s.fw * (0.5 + k * 0.9), s.fw * 0.26 * (0.5 + k * 0.5), 1);
       s.flare.material.opacity = 0.95 * (1 - fn) * (1 - fn);
       if (fn >= 1) s.flare.visible = false;
@@ -2368,7 +2369,7 @@ export class FireworksSystem {
               : (size > 0.75 ? 'big' : size > 0.45 ? 'med' : 'small'),
             // clone: the hook below is promised the TRUE burst velocity on
             // both paths, so the default action must not mutate v
-            drift: v?.clone().multiplyScalar(0.5),
+            drift: v?.clone().multiplyScalar(opts.driftScale ?? 0.5),
           });
         }
         opts.onBurst?.(p, v);
@@ -2801,6 +2802,10 @@ export class FireworksSystem {
   _spawnComet(pos, vel, color, sizeMul = 1, { gravity = 0.75, drag = 0.55, life = 1.0, tail } = {}) {
     const pool = this.pool;
     const time = this.time;
+    if (sizeMul >= 1) {
+      pool.trails?.add(pos, vel.x, vel.y, vel.z, time, life, color, FLASH_WHITE,
+        0.9, 1.35, drag, gravity, pos.y - 0.1);
+    }
     // the comet head plus a short stagger of followers = glowing streak
     // (heads get a long shutter so the rise reads as a line of fire)
     pool.spawn(14, (i) => {
@@ -2953,7 +2958,8 @@ export class FireworksSystem {
     const palette = spec.palette ?? randPick(PALETTES);
     const pattern = spec.pattern ?? 'peony';
     const pool = this.pool;
-    const time = this.time;
+    const offset = spec.previewAge ?? 0;
+    const time = this.time - offset;
     const dvx = spec.drift?.x ?? 0, dvy = spec.drift?.y ?? 0, dvz = spec.drift?.z ?? 0;
 
     const colA = _c1.set(palette.a);
@@ -2966,11 +2972,11 @@ export class FireworksSystem {
     if (!spec.noFlash) {
       // white-hot pop then a colored afterglow that burns as long as the
       // stars do, sinking with them as they fall
-      this.flashes.flash(pos, palette.a, 2500 * size * size + 420, 2.1 + size * 1.3, 3.0);
-      this.flashSprites.burst(pos, palette.b, 0.6 + size);
+      this.flashes.flash(pos, palette.a, 3800 * size * size + 520, 2.1 + size * 1.3, 3.0, offset);
+      this.flashSprites.burst(pos, palette.a, 0.6 + size, offset);
       // and a basin-wide wash: bigger bursts kick the ambient light harder
       const pulse = this.ambientPulse;
-      const add = 0.42 + 1.6 * size * size;
+      const add = (0.42 + 1.6 * size * size) * Math.exp(-4.6 * offset);
       pulse.color.lerp(colB, add / (pulse.energy + add));
       pulse.energy = Math.min(pulse.energy + add, 2.6);
 
@@ -3004,16 +3010,36 @@ export class FireworksSystem {
           const u = Math.random() * 2 - 1;
           const a = Math.random() * Math.PI * 2;
           const rr = Math.sqrt(1 - u * u);
-          const sp = randRange(1.2, 3.2) * (0.5 + size);
+          const sp = randRange(3.5, 9.5) * (0.5 + size);
           pool.set(i,
             pos.x, pos.y, pos.z,
             rr * Math.cos(a) * sp + dvx * 0.4 + wdx, u * sp * 0.6 + dvy * 0.3 + 0.25, rr * Math.sin(a) * sp + dvz * 0.4 + wdz,
             0.34 + colA.r * 0.10, 0.34 + colA.g * 0.10, 0.37 + colA.b * 0.10,
             time, bigShell ? randRange(6, 11) : randRange(3.5, 6.5) * (0.7 + size * 0.5),
-            randRange(0.9, 1.6) * (0.5 + size), -0.012, 1.2, -1);
+            randRange(4.2, 9.0) * (0.5 + size), -0.012, 0.42, -1);
         });
       }
       if (bigShell) {
+        // Thin fingers of drifting residue radiating out of the cloud.
+        // Delayed puffs separate from the bright tips and catch light from
+        // the next volley, making the sky carry a history of the show.
+        let dx, dy, dz, j = 0;
+        pool.spawn(96, (i) => {
+          const n = j++ % 8;
+          if (n === 0) {
+            dy = randRange(-0.9, 0.95);
+            const az = randRange(0, 2 * Math.PI);
+            const radial = Math.sqrt(1 - dy * dy);
+            dx = radial * Math.cos(az);
+            dz = radial * Math.sin(az);
+          }
+          const r = (n+1) * 2.1 * size;
+          pool.set(i,
+            pos.x + r * dx, pos.y + r * dy, pos.z + r * dz,
+            dx * 3 + WIND.x, dy * 2 + randRange(-0.2,0.4), dz * 3 + WIND.z,
+            0.32,0.31,0.38, time + r*0.054, randRange(3.9,6.8),
+            randRange(3.8,6.2) * size, -0.015, 0.45, -1);
+        });
         // the smoke ring: a real shell leaves a slowly widening torus on
         // its burst plane, hanging long after the color is gone
         const wdx = WIND.x * 0.5, wdz = WIND.z * 0.5;
@@ -3045,7 +3071,7 @@ export class FireworksSystem {
         });
       }
     }
-    this.onBoom?.(pos, size);
+    if (spec.previewAge === undefined) this.onBoom?.(pos, size);
 
     // display brightness scales with shell size: the big far-away breaks
     // need the extra output to still read brilliant from the campsite
@@ -3071,7 +3097,9 @@ export class FireworksSystem {
       const gravity = opts.gravity ?? 0.35;
       const drag = opts.drag ?? 0.65;
       const twinkle = opts.twinkle ?? 0;
-      const beads = opts.trail ?? 0;
+      const sweep = opts.sweep;
+      const stride = sweep ? Math.max(1, Math.round(count / (70 + 80 * size))) : 0;
+      const beads = sweep ? 1 : (opts.trail ?? 0);
       const seg1 = beads + 1;
       const shift = opts.shift;
       const sc = shift ? new THREE.Color(shift.color) : null;
@@ -3101,11 +3129,15 @@ export class FireworksSystem {
           cr = white ? 7.4 * bright : c.r * 5.7 * bright;
           cg = white ? 7.2 * bright : c.g * 5.7 * bright;
           cb = white ? 6.7 * bright : c.b * 5.7 * bright;
+          life = (opts.life ?? 2.4) * randRange(0.75, 1.25);
+          if (stride && (j / seg1) % stride === 0) {
+            pool.trails?.add(pos, vx, vy, vz, time, life, c ?? colB, c ?? colB,
+              sweep, opts.power ?? 0.72, drag, gravity, bgy);
+          }
           if (sc) {
             shiftT = shift.t * randRange(0.88, 1.12);
             sr = sc.r * 5.7 * bright; sg = sc.g * 5.7 * bright; sb = sc.b * 5.7 * bright;
           } else shiftT = 0;
-          life = (opts.life ?? 2.4) * randRange(0.75, 1.25);
           psz = (opts.psize ?? 0.12) * randRange(0.7, 1.4) * (0.6 + size * 0.7);
           lag = randRange(0.022, 0.036);
           const cell = Array.isArray(opts.cell)
@@ -3156,7 +3188,9 @@ export class FireworksSystem {
     const spawnRays = (rays, speed, opts = {}) => {
       const gravity = opts.gravity ?? 0.36;
       const drag = opts.drag ?? 0.5;
-      const flakes = opts.flakes ?? 22;
+      // The continuous part now lives in the sweep. Reserve the points
+      // for free-floating flakes that separate from it under drag.
+      const flakes = Math.round((opts.flakes ?? 22) * 0.38);
       const tips = opts.tipSparkle ? 2 : 0;
       const seg1 = 2 + flakes + tips;
       const bright = opts.brightness ?? glow;
@@ -3185,7 +3219,7 @@ export class FireworksSystem {
           const u = clamp(1 - (2 * (si + 0.5)) / rays + randRange(-0.025, 0.025), -1, 1);
           const a = si * GOLDEN_ANGLE + phase + randRange(-0.04, 0.04);
           const r = Math.sqrt(1 - u * u);
-          const sp = speed * randRange(0.96, 1.0);
+          const sp = speed * (flakeTw ? randRange(0.80, 1.06) : randRange(0.91, 1.025));
           vx = r * Math.cos(a) * sp + dvx;
           vy = u * sp + dvy;
           vz = r * Math.sin(a) * sp + dvz;
@@ -3196,6 +3230,8 @@ export class FireworksSystem {
           if (tip) { tr = tip.r; tg = tip.g; tb = tip.b; }
           else { tr = cr + (1 - cr) * 0.72; tg = cg + (1 - cg) * 0.72; tb = cb + (1 - cb) * 0.72; }
           life = baseLife * randRange(0.9, 1.1);
+          pool.trails?.add(pos, vx, vy, vz, time, life, colA, tip ?? colA,
+            life * 0.52, opts.power ?? (flakeTw ? 0.98 : 1.14), drag, gravity, bgy);
           hsz = (opts.psize ?? 0.12) * randRange(0.85, 1.2) * scale;
           // the head rides the rim, so on bi-color shells it burns mostly tip
           const hw = tip ? Math.min(1, tipMix) * 0.8 : 0;
@@ -3209,7 +3245,7 @@ export class FireworksSystem {
           // bright star. Costs one big-but-faint quad per ray.
           pool.set(i, pos.x, pos.y, pos.z, vx, vy, vz,
             (cr + (tr - cr) * 0.4) * 0.85 * bright, (cg + (tg - cg) * 0.4) * 0.85 * bright, (cb + (tb - cb) * 0.4) * 0.85 * bright,
-            time, life * 0.96, hsz * 3.4,
+            time, life * 0.96, hsz * 5.0,
             gravity, drag, 0, CELL.GLOW, 0.04);
         } else if (seg <= flakes + 1) {
           // a flake shed on the way out (jittered even spacing, skipping the
@@ -3331,6 +3367,46 @@ export class FireworksSystem {
     };
 
     switch (pattern) {
+      case 'corona': {
+        // Gold spokes separate into a wave of jewel-colored flowers. Use
+        // one ballistic parent for each cluster and sample its end point
+        // to place all the children, even on a slow frame.
+        const petals = 32, sparks = 42;
+        const phase = Math.random() * Math.PI * 2;
+        const origin = new THREE.Vector3();
+        const v = new THREE.Vector3();
+        const inner = new THREE.Color(0xffb345);
+        let j = 0, delay;
+        pool.spawn(petals * (sparks + 1), i => {
+          const k = j % (sparks + 1);
+          const p = Math.floor(j++ / (sparks + 1));
+          if (!k) {
+            const y = 1 - (2*p+1)/petals, a = p*GOLDEN_ANGLE + phase;
+            const r = Math.sqrt(1-y*y);
+            v.set(r*Math.cos(a),y,r*Math.sin(a)).multiplyScalar(size*27);
+            v.x += dvx; v.y += dvy; v.z += dvz;
+            delay = 0.92 + (1-y)*0.19;
+            ballistic(pos,v,delay,0.42,0.47,origin);
+            pool.trails.add(pos,v.x,v.y,v.z,time,delay+0.3,inner,colB,1.1,1.9,0.47,0.42,bgy);
+            pool.set(i,pos.x,pos.y,pos.z,v.x,v.y,v.z,4,2.8,0.8,time,delay,0.26,0.42,0.47,0);
+          } else {
+            const y = 1-(2*k-1)/sparks;
+            const r = Math.sqrt(1-y*y), a = k*GOLDEN_ANGLE + phase;
+            const speed = randRange(6,9);
+            const vx = speed*r*Math.cos(a)+v.x*0.17;
+            const vy = speed*y+v.y*0.17-2.5;
+            const vz = speed*r*Math.sin(a)+v.z*0.17;
+            const c = p%3 ? colA : colB;
+            const life = randRange(1.35,2.25);
+            if (k%6===0) pool.trails.add(origin,vx,vy,vz,time+delay,life,c,c,0.58,0.93,0.64,0.46,bgy);
+            pool.set(i,origin.x,origin.y,origin.z,vx,vy,vz,c.r*6,c.g*6,c.b*6,
+              time + delay,life,randRange(0.14,0.29),0.46,0.64,9,CELL.GLOW,0.085);
+          }
+        });
+        spawnSphere(250, 8, { color:'b', psize:0.19, life:1.8, twinkle:11 });
+        break;
+      }
+
       case 'peony': {
         // small stars on a long shutter: each one draws a fine line radiating
         // from the break, longest right at the break and tightening as drag
@@ -3338,7 +3414,7 @@ export class FireworksSystem {
         const pSpeed = spec.speed ?? wideGrandSpeed(12 + 14 * size);
         spawnSphere(spec.count ?? Math.round((310 + 720 * size) * grandCount), pSpeed, {
           shellSkin: true, life: (2.2 + 1.2 * size) * grandLife, drag: slowGrandDrag(0.6), gravity: 0.35,
-          psize: 0.12 * grandPSize, trail: 2, stretch: 0.06,
+          psize: 0.14 * grandPSize, sweep: 0.54, power: 0.8, stretch: 0.06,
         });
         spawnSphere(Math.round((120 + 230 * size) * grandCount), 7 + 8 * size, {
           life: 1.6 * grandLife, psize: 0.075 * grandPSize, drag: slowGrandDrag(0.7), stretch: 0.04,
@@ -3395,8 +3471,8 @@ export class FireworksSystem {
       case 'willow':
         // long shutter: the drooping branches smear into molten threads
         spawnSphere(Math.round((220 + 440 * size) * grandCount), wideGrandSpeed(8 + 9 * size), {
-          shellSkin: true, life: (3.8 + size * 1.4) * grandLife, drag: slowGrandDrag(0.4), gravity: 0.4, psize: 0.085 * grandPSize,
-          trail: 4, stretch: 0.055,
+          shellSkin: true, life: (3.8 + size * 1.4) * grandLife, drag: slowGrandDrag(0.4), gravity: 0.4, psize: 0.095 * grandPSize,
+          sweep: 1.95, power: 1.04, stretch: 0.055,
         });
         break;
 
@@ -3508,7 +3584,7 @@ export class FireworksSystem {
         // Huge slow golden crown: opens wide, then hangs and rains down.
         spawnSphere(Math.round((300 + 530 * size) * grandCount), wideGrandSpeed(9 + 10 * size), {
           shellSkin: true, life: (4.4 + size * 1.7) * grandLife, drag: slowGrandDrag(0.35),
-          gravity: 0.52, psize: 0.10 * grandPSize, twinkle: 18, whiteCore: 0.04, trail: 4, stretch: 0.05,
+          gravity: 0.52, psize: 0.10 * grandPSize, twinkle: 18, whiteCore: 0.04, sweep: 1.65, stretch: 0.05,
         });
         spawnSphere(Math.round((160 + 240 * size) * grandCount), 5 + 5 * size, {
           life: 2.3 * grandLife, drag: slowGrandDrag(0.55), gravity: 0.32,
@@ -4470,6 +4546,14 @@ export class FireworksSystem {
     }
   }
 
+  // Drop the title sequence without disturbing the camp simulation.
+  clearSky() {
+    this.pool.clear();
+    this.ambientPulse.energy = 0;
+    this.flashSprites.update(60);
+    this.flashes.update(60);
+  }
+
   // ---- frame update ----
 
   update(dt, time) {
@@ -4906,16 +4990,16 @@ export class FireworksSystem {
     // basin wash from recent bursts dies off quickly (half-life ~150ms)
     this.ambientPulse.energy *= Math.exp(-4.6 * dt);
 
-    // feed the particle shader's smoke lighting: the strongest live flash
-    // (either pool — a candle muzzle lights nearby haze too) plus the
-    // basin-wide burst wash — this is what makes every shell light its own
-    // smoke from inside, and old smoke bloom when a new one breaks
+    // Broadcast fixed light slots to the smoke and water shaders. A
+    // separate slot keeps nearby candle/muzzle light during volleys.
     const u = this.pool.uniforms;
     if (u?.uFlashPos) {
-      let best = null;
-      for (const s of this.flashes.lights) {
-        if (s.peak > 0 && (!best || s.light.intensity > best.light.intensity)) best = s;
+      for (const [i, s] of this.flashes.lights.entries()) {
+        const p = s.light.position;
+        u.uLights.value[i].set(p.x, p.y, p.z, s.light.intensity);
+        u.uTints.value[i].copy(s.light.color);
       }
+      let best = null;
       for (const s of this.utilFlashes.lights) {
         if (s.peak > 0 && (!best || s.light.intensity > best.light.intensity)) best = s;
       }

@@ -20,6 +20,7 @@
 //    with an ignition pop at the changeover, like real two-composition stars.
 
 import * as THREE from 'three';
+import { TrailPool } from './trails.js';
 
 // Atlas layout: 4 columns x 2 rows of 256px cells.
 export const CELL = {
@@ -99,6 +100,8 @@ const VERT = /* glsl */`
   uniform vec2 uRes;        // drawing buffer size in px
   uniform vec3 uSmokeAmbient; // moonlit night base for smoke
   uniform vec3 uSmokePulse;   // basin-wide burst wash (color * energy)
+  uniform vec4 uLights[8];
+  uniform vec3 uTints[8];
   uniform vec4 uFlashPos;     // strongest live flash light: xyz, w = intensity
   uniform vec3 uFlashColor;
   uniform vec4 uFirePos;      // steady long-lived fire (the colossus): xyz, w
@@ -149,7 +152,7 @@ const VERT = /* glsl */`
     if (tw < -0.5) {
       // smoke/haze mode: bloom in gently, linger, thin out — and GROW the
       // whole time, the way a dust cloud spreads. No ignition flash.
-      env = smoothstep(0.0, 0.12, n) * pow(1.0 - n, 1.6);
+      env = smoothstep(0.0, 0.06, n) * pow(1.0 - n, 1.6);
       sizeFalloff = 0.55 + n * 1.45;
       // aColor is the smoke's albedo; light it with the moonlit base, the
       // basin burst-wash, and the strongest live flash (inverse-square-ish)
@@ -158,9 +161,15 @@ const VERT = /* glsl */`
       vec3 toFire = uFirePos.xyz - pos;
       float fire2 = dot(toFire, toFire);
       vec3 lit = uSmokeAmbient + uSmokePulse * 0.55
-               + uFlashColor * (uFlashPos.w / (60.0 + dist2 * 0.55))
+               + uFlashColor * (uFlashPos.w / (100.0 + dist2 * 1.3))
                + uFireColor * (uFirePos.w / (400.0 + fire2 * 0.15));
-      vColor = aColor * lit;
+      // Bound the light at the break. Accumulate nearby shells so a cloud
+      // between two colors can catch both, including as it drifts away.
+      for (int i = 0; i < 8; ++i) {
+        vec3 delta = uLights[i].xyz - pos;
+        lit += uTints[i] * (uLights[i].w / (500. + dot(delta, delta) * 1.7));
+      }
+      vColor = aColor * (lit / (1. + 0.32 * lit));
       vSmoke = 1.0;
     } else {
       // brightness envelope: hot flash then exponential decay — the decay is
@@ -197,6 +206,14 @@ const VERT = /* glsl */`
     vec4 clip = projectionMatrix * mv;
     gl_Position = clip;
     float basePx = aMisc.x * sizeFalloff * uRes.y * projectionMatrix[1][1] * 0.5 / max(0.1, -mv.z);
+
+    // A distant ember smaller than one sample used to blink out as
+    // it crossed the pixel grid. Spread its energy over a soft footprint.
+    if (vSmoke < 0.5 && basePx < 2.6) {
+      float coverage = smoothstep(0.0, 2.6, basePx);
+      vAlpha *= mix(0.085, 1., coverage) * smoothstep(0.025, 0.22, basePx);
+      basePx = 2.6;
+    }
 
     // velocity stretch: smear the sprite along its screen-space motion like
     // a long-exposure photo — this is what turns dot-clouds into fire
@@ -263,8 +280,16 @@ const FRAG = /* glsl */`
     float cell = vSprite.w;
     vec2 uv = (q * vec2(0.5, -0.5) + 0.5);
     uv = (vec2(mod(cell, 4.0), floor(cell / 4.0)) + uv) * vec2(0.25, 0.5);
-    vec4 t = texture2D(uMap, uv);
-    float shape = t.a * t.g;
+    // Evaluate the core analytically. A narrow streak's texture LOD can
+    // otherwise reach neighboring smoke cells in the atlas.
+    float shape;
+    if (cell < 0.5) {
+      float r2 = dot(q,q);
+      shape = exp2(-10.5 * r2) + 0.14 * exp2(-4.2 * r2);
+    } else {
+      vec4 t = texture2D(uMap, uv);
+      shape = t.a * t.g;
+    }
     if (shape <= 0.004) discard;
 
     if (vSmoke > 0.5) {
@@ -334,6 +359,8 @@ export class ParticlePool {
       // fed every frame by FireworksSystem
       uSmokeAmbient: { value: new THREE.Color(0.085, 0.095, 0.13) },
       uSmokePulse: { value: new THREE.Color(0, 0, 0) },
+      uLights: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0,0,0,0)) },
+      uTints: { value: Array.from({ length: 8 }, () => new THREE.Color()) },
       uFlashPos: { value: new THREE.Vector4(0, -1000, 0, 0) },
       uFlashColor: { value: new THREE.Color(1, 1, 1) },
       // steady fire slot (fed by the colossus; w=0 means "off")
@@ -361,6 +388,8 @@ export class ParticlePool {
     this.points = new THREE.Points(geo, mat);
     this.points.frustumCulled = false;
     this.points.renderOrder = 5;
+    this.trails = new TrailPool(this.uniforms);
+    this.points.add(this.trails.mesh);
   }
 
   /**
@@ -451,8 +480,21 @@ export class ParticlePool {
     }
   }
 
+  clear() {
+    this._blockEnds.fill(-Infinity);
+    this.aTiming.array.fill(-1000);
+    this._resetTiming = true;
+    this.aTiming.clearUpdateRanges();
+    this.aTiming.needsUpdate = true;
+    this.cursor = 0;
+    this.dirtyRuns.length = 0;
+    this.points.geometry.setDrawRange(0, 0);
+    this.trails.clear();
+  }
+
   update(time, drawingBufferWidth, drawingBufferHeight) {
     this.uniforms.uTime.value = time;
+    this.trails.update(time);
     let first = -1, last = -1;
     for (let b = 0; b < this._blockEnds.length; b++) {
       if (this._blockEnds[b] > time) {
@@ -473,7 +515,7 @@ export class ParticlePool {
         [this.aTiming, 2], [this.aMisc, 4], [this.aShape, 4], [this.aGround, 1],
       ]) {
         attr.clearUpdateRanges();
-        if (this.dirtyRuns.length > 64) {
+        if (this.dirtyRuns.length > 64 || (attr === this.aTiming && this._resetTiming)) {
           attr.addUpdateRange(0, this.capacity * itemSize); // degenerate case
         } else {
           for (const [start, count] of this.dirtyRuns) {
@@ -483,6 +525,7 @@ export class ParticlePool {
         attr.needsUpdate = true;
       }
       this.dirtyRuns.length = 0;
+      this._resetTiming = false;
     }
   }
 }

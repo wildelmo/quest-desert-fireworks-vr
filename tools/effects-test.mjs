@@ -4,19 +4,17 @@
 // mortarShot tail/burst additions, and the pool's guarded stomp counter.
 // Verifies the precompute contracts: pop synchrony, chained short segments,
 // planar shape velocities, blink children, emitter-light lifecycle.
-import { chromium } from 'playwright-core';
+import { launchTestBrowser, serveTestSite } from './test-browser.mjs';
 
-const browser = await chromium.launch({
-  executablePath: '/opt/pw-browsers/chromium',
-  args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader',
-    '--autoplay-policy=no-user-gesture-required', '--no-sandbox'],
-});
+const site = await serveTestSite(3187);
+process.once('exit', site.close);
+const browser = await launchTestBrowser();
 const page = await browser.newPage({ viewport: { width: 480, height: 320 } });
 const errs = [];
 page.on('pageerror', (e) => errs.push(e.message));
 page.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
-await page.goto('http://localhost:8080/?autostart=desktop', { waitUntil: 'load' });
-await page.waitForTimeout(2500);
+await page.goto(site.base + '/?autostart=desktop', { waitUntil: 'load' });
+await page.waitForFunction(() => window.__app.audio.ready);
 page.setDefaultTimeout(300000);
 
 const r = await page.evaluate(async () => {
@@ -25,12 +23,16 @@ const r = await page.evaluate(async () => {
   const pool = app.pool;
   const out = {};
   const costs = {};
-  const waitGame = (sec) => new Promise((res) => {
-    const t0 = fireworks.time;
-    const id = setInterval(() => {
-      if (fireworks.time - t0 >= sec) { clearInterval(id); res(); }
-    }, 40);
-  });
+  app.renderer.setAnimationLoop(null);
+  const waitGame = async (sec) => {
+    for (let i = 0; i < Math.ceil(sec * 40); i++) {
+      const t = fireworks.time + 0.025;
+      app.world.update(0.025, t);
+      fireworks.update(0.025, t);
+      pool.update(t, 480, 320);
+    }
+    app.renderer.render(app.scene, app.camera);
+  };
   const P = { name: 'test gold', a: 0xffab42, b: 0xffe9b0 };
   const BURST_POS = [0, 60, -40]; // camp target (0,40,0) => plane normal ≈ (0,-0.447,0.894)
 
@@ -51,7 +53,7 @@ const r = await page.evaluate(async () => {
 
   // ---- 1) every new pattern spawns a sensible particle count ----
   const mins = {
-    thousandbloom: 2000, bees: 700, fish: 800, dragoneggs: 1500, spider: 500,
+    corona: 1500, thousandbloom: 2000, bees: 700, fish: 800, dragoneggs: 1500, spider: 500,
     farfalle: 700, tourbillon: 900, heart: 200, smiley: 200, star5: 200,
     flare: 120, strobewillow: 3000, lampare: 300,
   };
@@ -62,6 +64,17 @@ const r = await page.evaluate(async () => {
     if (handles[p].spawned < mins[p]) { allSpawn = false; out['thin_' + p] = handles[p].spawned; }
   }
   out.allPatternsSpawn = allSpawn;
+
+  // Every corona spoke should seed its own delayed cluster.
+  {
+    const h = handles.corona;
+    const times = new Set();
+    scan(h, (idx) => {
+      const birth = pool.aTiming.array[idx * 2];
+      if (birth - h.t0 > 0.9) times.add(birth);
+    });
+    out.coronaWave = times.size === 32;
+  }
 
   // ---- 2) thousandbloom: ALL pops share one delay (±~50ms fuse jitter) ----
   {
@@ -108,10 +121,13 @@ const r = await page.evaluate(async () => {
         const v = pool.aVel.array;
         vs.push([v[idx * 3], v[idx * 3 + 1], v[idx * 3 + 2]]);
       });
-      // normal from aligned cross products of many velocity pairs
+      // Neighbors are nearly parallel along the heart's two lobes. Their
+      // cross product is dominated by the small random depth variation.
+      // Sample across the outline so the measured normal is stable.
+      const stride = Math.floor(vs.length / 4);
       let nx = 0, ny = 0, nz = 0;
-      for (let k = 0; k + 7 < vs.length; k += 5) {
-        const a = vs[k], b = vs[k + 4];
+      for (let k = 0; k < vs.length; k += 4) {
+        const a = vs[k], b = vs[(k + stride) % vs.length];
         let cx = a[1] * b[2] - a[2] * b[1];
         let cy = a[2] * b[0] - a[0] * b[2];
         let cz = a[0] * b[1] - a[1] * b[0];
@@ -132,10 +148,14 @@ const r = await page.evaluate(async () => {
     // expected normal: burst pos -> (0, 40, 0)
     const ex = 0, ey = -0.4472, ez = 0.8944;
     for (const p of ['heart', 'smiley', 'star5']) {
-      const q = planar(handles[p]);
-      const facing = Math.abs(q.nx * ex + q.ny * ey + q.nz * ez);
-      out[p + 'Planar'] = q.offPlane < 0.12;
-      out[p + 'FacesCamp'] = facing > 0.85; // within the 15-25° tilt budget
+      let worst = 0, leastFacing = 1;
+      for (let trial = 0; trial < 32; trial++) {
+        const q = planar(trial ? burstAt(p) : handles[p]);
+        worst = Math.max(worst, q.offPlane);
+        leastFacing = Math.min(leastFacing, Math.abs(q.nx * ex + q.ny * ey + q.nz * ez));
+      }
+      out[p + 'Planar'] = worst < 0.12;
+      out[p + 'FacesCamp'] = leastFacing > 0.85; // within the 15-25° tilt budget
     }
   }
 

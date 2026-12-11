@@ -7,8 +7,8 @@ import { CELL } from './particles.js';
 
 const SKY_RADIUS = 1500;
 
-function createSkyDome() {
-  const geo = new THREE.SphereGeometry(SKY_RADIUS, 32, 20);
+function createSkyDome(pool) {
+  const geo = new THREE.SphereGeometry(SKY_RADIUS, 96, 52);
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
@@ -18,34 +18,48 @@ function createSkyDome() {
       // the pre-tonemap night exactly (solved numerically, not eyeballed) —
       // raw-writing linear colors into an sRGB buffer was crushing the
       // gradient into a handful of banded near-black codes
-      topColor: { value: new THREE.Color(0x060709) },
-      midColor: { value: new THREE.Color(0x090b13) },
-      horizonColor: { value: new THREE.Color(0x151117) },
-      glowColor: { value: new THREE.Color(0x221811) },
+      topColor: { value: new THREE.Color(0x0f162b) },
+      midColor: { value: new THREE.Color(0x212e53) },
+      horizonColor: { value: new THREE.Color(0x653e58) },
+      glowColor: { value: new THREE.Color(0x96492e) },
       uMoonDir: { value: MOON_DIR.clone() },
+      uLights: pool?.uniforms.uLights ?? {value:Array.from({length:8},()=>new THREE.Vector4(0,0,0,0))},
+      uTints: pool?.uniforms.uTints ?? {value:Array.from({length:8},()=>new THREE.Color())},
       uPulse: { value: 0 },
       uWash: { value: new THREE.Color(1, 1, 1) },
     },
     vertexShader: /* glsl */`
-      varying vec3 vDir;
+      varying vec3 vDir, vScatter;
+      uniform vec4 uLights[8];
+      uniform vec3 uTints[8];
       void main() {
         vDir = normalize(position);
+        vScatter = vec3(0.);
+        // Each break colors a patch of the sky. Calculate angular
+        // scattering at dome vertices instead of sampling a bloom pass.
+        for (int i=0;i<8;i++) {
+          vec3 toward = uLights[i].xyz - cameraPosition;
+          float distance2 = max(dot(toward,toward), 1.);
+          float cosine = max(dot(toward * inversesqrt(distance2), vDir), 0.);
+          float weight = min(uLights[i].w / (360. + distance2 * 0.048), 1.25);
+          vScatter += uTints[i] * weight * (0.023 * pow(cosine, 12.) + 0.048 * pow(cosine, 52.));
+        }
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
         gl_Position = projectionMatrix * mv;
         gl_Position.z = gl_Position.w; // pin to far plane
       }
     `,
     fragmentShader: /* glsl */`
-      varying vec3 vDir;
+      varying vec3 vDir, vScatter;
       uniform vec3 topColor, midColor, horizonColor, glowColor;
       uniform vec3 uMoonDir, uWash;
       uniform float uPulse;
       void main() {
         float h = clamp(vDir.y, -0.05, 1.0);
-        vec3 col = mix(midColor, topColor, smoothstep(0.12, 0.7, h));
-        col = mix(horizonColor, col, smoothstep(0.0, 0.14, h));
+        vec3 col = mix(midColor, topColor, smoothstep(0.08, 0.56, h));
+        col = mix(horizonColor, col, smoothstep(0.0, 0.32, h));
         // dusty warm glow hugging the horizon
-        float glow = pow(clamp(1.0 - h * 6.0, 0.0, 1.0), 2.5);
+        float glow = pow(clamp(1.0 - h * 3.8, 0.0, 1.0), 2.5);
         col += glowColor * glow * 0.5;
         // the moon hangs in a wide cool halo, not on flat black: a tight
         // gradient around it plus a very broad sky-brightening toward it
@@ -53,7 +67,7 @@ function createSkyDome() {
         col += vec3(0.040, 0.047, 0.065) * (pow(md, 18.0) * 0.85 + pow(md, 4.0) * 0.12);
         // big bursts wash the vault: strongest in the horizon dust, a
         // whisper at the zenith
-        col += uPulse * (0.15 + 0.85 * glow) * uWash;
+        col += uPulse * (0.15 + 0.85 * glow) * uWash + vScatter / (1. + 4. * vScatter);
         // ordered dither: one LSB of noise breaks the gradient's contours
         col += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898,78.233))) * 43758.5453) - 0.5) / 255.0;
         gl_FragColor = vec4(col, 1.0);
@@ -174,12 +188,12 @@ function createStars() {
         vTwinkle = 0.75 + 0.25 * sin(uTime * (0.5 + fract(aPhase) * 2.0) + aPhase * 7.0);
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
         gl_Position = projectionMatrix * mv;
-        gl_Position.z = gl_Position.w * 0.9999;
+        vTwinkle *= smoothstep(0.04, 0.22, normalize(position).y);
         // gl_PointSize is eye-buffer pixels: the sizes are authored for a
         // 1080-tall buffer, so a Quest eye buffer (~2000 px) scales them up
         // rather than shrinking every star to sub-pixel shimmer; the floor
         // keeps the dimmest stars from vanishing between samples
-        gl_PointSize = max(aSize * uPxScale, 1.5);
+        gl_PointSize = max(aSize * uPxScale * 0.72, 1.35);
       }
     `,
     fragmentShader: /* glsl */`
@@ -310,7 +324,7 @@ const CORE_DIR = new THREE.Vector3(0.4, 0.5, -0.75).normalize();
 // the star points rather than glowing like aurora; the altitude extinction
 // mask below (airmass eats the band near the horizon) is what lets this sit
 // higher than the old flat 0.056 without reading as a second moonrise.
-const MILKYWAY_LEVEL = 0.13;
+const MILKYWAY_LEVEL = 0.045;
 
 // The Milky Way itself: ESA Gaia's all-sky map — an actual image of the
 // night sky assembled from ~1.8 billion measured stars — laid over the
@@ -481,7 +495,7 @@ function createMoon() {
       tex.anisotropy = 4;
       const mat = new THREE.MeshBasicMaterial({ map: tex, fog: false });
       mat.color.setRGB(1.7, 1.66, 1.56);
-      const moon = new THREE.Mesh(new THREE.SphereGeometry(56, 48, 32), mat);
+      const moon = new THREE.Mesh(new THREE.SphereGeometry(32, 48, 32), mat);
       moon.position.copy(position);
       // sphere UV seam puts the texture's central meridian along local +x;
       // aim that at the origin so the familiar maria face the viewer
@@ -527,7 +541,7 @@ function createMountains() {
   const washU = { value: new THREE.Color(0, 0, 0) };
   const make = (radius, baseH, varH, color, seed) => {
     const rand = mulberry32(seed);
-    const N = 140;
+    const N = 1080;
     const positions = [];
     const heights = [];
     for (let k = 0; k <= N; k++) {
@@ -535,9 +549,9 @@ function createMountains() {
       let h = baseH + varH * (
         0.55 * Math.sin(a * 3 + rand() * 0.2) +
         0.9 * Math.abs(Math.sin(a * 7.3 + seed)) +
-        rand() * 0.8
+        rand() * 0.12 + 0.21 * Math.sin(a * 33.0) + 0.08 * Math.cos(a * 139.)
       );
-      if (rand() < 0.12) h *= 1.5; // occasional peak
+      if (k === N) h = heights[0];
       heights.push(Math.max(2, h));
       positions.push(a);
     }
@@ -559,7 +573,7 @@ function createMountains() {
     // target must be the dome's own warm horizon tone — a cool blue lifts
     // the ridge BRIGHTER than the sky behind it and reads as paper cutouts.
     const base = new THREE.Color(color);
-    const top = base.clone().lerp(new THREE.Color(0x191410), 0.45);
+    const top = base.clone().lerp(new THREE.Color(0x49334c), 0.45);
     const cols = new Float32Array(posAttr.length);
     const cTmp = new THREE.Color();
     for (let k = 0; k < posAttr.length; k += 3) {
@@ -583,8 +597,8 @@ function createMountains() {
     mesh.renderOrder = -7;
     return mesh;
   };
-  group.add(make(1250, 40, 90, 0x070911, 5));
-  group.add(make(950, 25, 55, 0x0b0e18, 11));
+  group.add(make(1250, 32, 68, 0x52314a, 5));
+  group.add(make(950, 16, 38, 0x281f36, 11));
   return { group, washU };
 }
 
@@ -656,7 +670,7 @@ class ShootingStar {
 }
 
 export function createSky(scene, pool = null) {
-  const dome = createSkyDome();
+  const dome = createSkyDome(pool);
   const stars = createStars();
   const moon = createMoon();
   const mountains = createMountains();
@@ -679,7 +693,7 @@ export function createSky(scene, pool = null) {
       // the vault answers big bursts: dome wash up, milky way politely down
       // (the band must never fight the show for the same sky)
       const e = pulse ? Math.min(pulse.energy, 2.6) : 0;
-      du.uPulse.value = e * 0.045;
+      du.uPulse.value = e * 0.022;
       if (pulse) du.uWash.value.copy(pulse.color);
       if (pulse) mountains.washU.value.copy(pulse.color).multiplyScalar(e * 0.02);
       const mw = haze.state.mat;

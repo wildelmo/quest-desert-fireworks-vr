@@ -454,6 +454,20 @@ export class FinaleShow {
     };
     const T = (s) => 2.7 + s; // program clock: scene seconds → show seconds
 
+    // Lake overture. Chase the running spark with two interlocking
+    // comet fans. A cool wave of secondary flowers opens in the pocket
+    // before the first high gold shell, with the water still visible.
+    const ice = { a:0x329bff, b:0x53fff0 };
+    this._fan(0.10, 10, 7, 49, 16, { palette:GOLD, speed:32, comet:1.26 });
+    this._fan(0.10, 12, 7, 49,-16, { palette:GOLD, speed:32, comet:1.26 });
+    this._cue(0.25, 4, 'corona', 1.22, {
+      palette:ice, anchor:true, engine:true, speed:50, flightT:1.52, sound:'big', tail:'glitter',
+    });
+    this._volley(0.65, [0,8], 'chrys', 0.75, {
+      palette:GOLD, speed:37, flightT:1.65, sound:'med', spread:0.035,
+    }, 0.08);
+    this._mineFront(1.94, LOW, {palette:ice, size:0.6});
+
     // ================= SCENE 1 — "GOLDEN HERD" (0-15) =================
     // HK CNY 2026 opening: full width and full altitude inside the first
     // seconds — three all-pad hits at t=0/4/8 with the galloping-horse
@@ -913,10 +927,18 @@ export class FinaleShow {
     }
 
     if (this._ei >= this.events.length && this.time >= this.duration) {
-      this.running = false;
-      for (const c of this.curtains) for (const h of c.handles ?? []) h.stop(0.5);
-      this.curtains.length = 0;
-      this.onEnd?.();
+      this.stop();
     }
+  }
+
+  // Leave airborne shells to finish naturally, cancel the remaining cues.
+  stop() {
+    if (!this.running) return;
+    this.running = false;
+    this.sparkRun?.sound?.stop(0.15);
+    this.sparkRun = null;
+    for (const c of this.curtains) for (const h of c.handles ?? []) h.stop(0.5);
+    this.curtains.length = 0;
+    this.onEnd?.();
   }
 }

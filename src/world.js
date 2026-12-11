@@ -7,6 +7,8 @@
 
 import * as THREE from 'three';
 import { createTerrain, terrainHeight, terrainNormal } from './terrain.js';
+import { buildShore } from './shore.js';
+import { createPlaya } from './playa.js';
 import { createSky, createNightEnvMap, MOON_DIR } from './sky.js';
 import { FinaleShow } from './show.js';
 import { createColossus, COLOSSUS_POS } from './colossus.js';
@@ -714,6 +716,7 @@ export class Detonator {
       new THREE.TubeGeometry(this.wireCurve, 120, 0.007, 5),
       new THREE.MeshStandardMaterial({ color: 0x8a2318, roughness: 0.55, envMapIntensity: 0.5 }),
     );
+    this.wire = tube;
     scene.add(tube);
   }
 
@@ -1120,7 +1123,7 @@ function buildRockField(scene, decals) {
           : Math.sqrt(inner + rand() * (1 - inner)) * set.r1;
         x = Math.cos(a) * r;
         z = Math.sin(a) * r;
-        if (Math.abs(x) < 342 && Math.abs(z) < 342) break;
+        if (Math.abs(x) < 342 && Math.abs(z) < 342 && Math.hypot((x-4)/78,(z+45)/41) > 1) break;
       }
       // hero boulders: 2.5-4 m landmarks in the near-mid field
       const s = hero ? 1.25 + rand() * 0.75 : set.sMin + rand() * rand() * 1.6;
@@ -1398,6 +1401,7 @@ function buildVegetation(scene) {
       // denser near the camp paths, sparse out to ~180 m
       const r = rand() < 0.62 ? 7.5 + Math.sqrt(rand()) * 52 : 48 + Math.sqrt(rand()) * 130;
       const x = Math.cos(a) * r, z = Math.sin(a) * r;
+      if (Math.hypot((x-4)/78,(z+45)/41) < 1) continue;
       const d = x * trailDir.x + z * trailDir.y;
       if (d > 10 && d < 260) {
         const wob = Math.sin(d * 0.045) * 2.2 + Math.sin(d * 0.013) * 4.5;
@@ -1441,11 +1445,11 @@ const randLerp = (rand, [a, b]) => a + rand() * (b - a);
 
 export function createWorld(scene, fireworks, pool, audio) {
   // -- light rig --
-  const HEMI_SKY = new THREE.Color(0x2b3555);
+  const HEMI_SKY = new THREE.Color(0x475e9a);
   const HEMI_INTENSITY = 0.72;
   const hemi = new THREE.HemisphereLight(HEMI_SKY, 0x241d14, HEMI_INTENSITY);
   scene.add(hemi);
-  const moon = new THREE.DirectionalLight(0xb8c8e8, 0.65);
+  const moon = new THREE.DirectionalLight(0xa4bfff, 0.85);
   moon.position.copy(MOON_DIR).multiplyScalar(100);
   scene.add(moon);
   scene.add(moon.target); // aims at the origin — the campsite
@@ -1470,6 +1474,7 @@ export function createWorld(scene, fireworks, pool, audio) {
 
   // -- terrain & sky --
   scene.add(createTerrain());
+  createPlaya(scene, pool);
   const sky = createSky(scene, pool);
 
   // fog derives FROM the dome: far terrain and the mesas dissolve into the
@@ -1484,6 +1489,7 @@ export function createWorld(scene, fireworks, pool, audio) {
 
   buildRockField(scene, decals);
   buildMesas(scene);
+  buildShore(scene);
   buildVegetation(scene);
 
   // -- campsite --

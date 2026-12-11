@@ -1,15 +1,34 @@
-# Desert Fireworks VR 🎆
+# Desert Fireworks VR
 
-A WebXR fireworks sandbox for **Meta Quest** (built and tuned for Quest 3). You're alone in a
-wide-open desert at night — moonlit dunes, a huge starfield, distant mesas, a campfire
-snapping at the edge of camp — with a supply crate that never runs out of fireworks, and a
-burning torch.
+Launch fireworks over a shallow salt lake in the desert. Watch the ripples catch the color
+of a burst, then listen for the boom to come back off the mesas. This WebXR sandbox
+supports Meta Quest, desktop browsers and touch screens.
 
-Grab a rocket. Push its stick into the sand at whatever angle you like. Touch the torch
-flame to the fuse. Step back. (Or don't plant it at all — light it and *throw* it.)
+![Two gold chrysanthemums and a wave of blue flowers over the lake](docs/overture.jpg)
 
-![campsite](docs/campsite.png)
-![burst](docs/burst.png)
+## Take the controls
+
+- **Free play** opens on the shore. Click or tap the sky to place a burst. Hold and
+  sweep to draw a line of smaller shells. Pick Crown, Bloom, Orbit, Willow, Frost or
+  Cascade from the tray or use **1–6**. **Space** fires at the center.
+- **Record loop** captures up to 20 seconds of launches. Press it again to play
+  the sequence on repeat and improvise over it. The next press clears the take.
+  **L** on a keyboard or **Y** on Quest does the same thing. Cues remember where
+  you fired, so walking and turning won't move them. Starting the show or leaving
+  free play clears the loop. Recordings stay in memory for this session.
+- **Watch show** starts the full display. A pair of comet fans opens the show,
+  followed by a blue shell that breaks into a wave of 32 flowers between two gold
+  chrysanthemums. Add your own shots during the performance. The controls fade
+  after four seconds of inactivity. Move the pointer or tap to bring them back.
+- **Enter VR** appears in a WebXR browser on a secure origin. The headset starts
+  in camp with the crate and torch in reach. Point an empty hand up and squeeze
+  either trigger to launch. Hold to sweep out a volley. **A** selects the next
+  effect, **X** the previous one and **B** starts or stops the show.
+- **Explore camp** in desktop free play gives you the original walkable campsite.
+  Take a rocket from the crate, plant it at an angle in the sand and touch the torch
+  flame to the fuse. Use **M** to return to the title.
+
+The display includes bright flashes and loud reports. Start with a low headphone volume.
 
 ## What's in the crate
 
@@ -18,7 +37,7 @@ flame to the fuse. Step back. (Or don't plant it at all — light it and *throw*
 | **Bottle Rocket** | small, quick, snappy pop — sometimes a ghost shell that changes color mid-air, a frantic **bee swarm**, or **dragon eggs** that hatch in crackling flashes |
 | **Sky Rocket** | the classic — peony, dahlia, ring, Saturn, willow, crossette, ghost… plus leggy **spider shells**, **swimming fish stars**, and silver **tourbillon corkscrews** |
 | **Mammoth Rocket** | huge multi-break shells, palm bursts, kamuro crowns, drooping horsetails, spinning **farfalle butterflies**, a **strobe-willow** that falls as a blinking silver sea, serious bass |
-| **Grand Shell Rocket** | high, slow-opening display shells — gold kamuro, time-rain, falling leaves, ghost relays, the sky-filling **thousand-bloom**, camera-facing **hearts / smileys / stars**, and the odd **parachute flare** that lights the dunes for fifteen seconds |
+| **Grand Shell Rocket** | high, slow-opening display shells — gold kamuro, time-rain, falling leaves, ghost relays, the sky-filling **thousand-bloom**, a **corona** of secondary flowers, camera-facing **hearts / smileys / stars**, and the odd **parachute flare** that lights the dunes for fifteen seconds |
 | **Desert Bloom Fountain** | 10 seconds of color-shifting sparks and hiss |
 | **Roman Candle** | 8 comets — you can hold this one while it fires and aim it |
 | **Finale Cake** | 16-shot barrage with brocade crowns, serpent stars, and a triple-break finale |
@@ -103,6 +122,11 @@ The game is a static web page — WebXR needs a **secure (HTTPS) origin**, so ei
 
 **Controls (VR)**
 
+- **Empty hand pointed upward** — trigger to launch, hold for a volley
+- **A / X** — cycle effects forward or backward
+- **B** — start or stop the display
+- **Y** — record, loop, clear
+
 - **Grip** (or trigger) — grab a firework / the torch; grab with the other hand to pass. A soft
   glow ring marks whatever your hand would take
 - **Release near the sand** — plants it at exactly the angle you're holding it (the ghost ring
@@ -119,10 +143,12 @@ The game is a static web page — WebXR needs a **secure (HTTPS) origin**, so ei
 ### On a desktop browser
 
 Run `npm start` and open <http://localhost:8080> (no HTTPS needed without a headset), or use the Pages URL.
-**WASD + mouse** to move, **E** to grab/drop, **scroll** to tilt a held firework, **click** to
-plant it / to light a fuse while holding the torch, **F** to cheat a lit rocket into existence.
+In **Explore camp**, use **WASD + mouse** to move, **E** to grab/drop, **scroll** to tilt a held firework, **click** to
+plant or light a fuse while holding the torch and **F** to launch a quick rocket.
+**Esc** releases the mouse. Drag to look if your browser blocks pointer lock.
+**M** returns to the title. In free play and show mode, use **Esc** or the back arrow.
 
-There's also a self-running fireworks show at `?demo=1` if you just want to watch.
+For automated testing, `?autostart=desktop` opens camp directly and `?demo=1` launches random items.
 
 ## The sound
 
@@ -157,7 +183,7 @@ Hann-windowed grains, pitched up, overlap-added) into its turbulence bed.
   with a lagging mesa slapback, the way real ones do.
 
 Several seeded variants of each sample plus randomized playback rate mean no two shots
-sound identical. Headphones (or the Quest's speakers, up loud) strongly recommended.
+sound identical. Use headphones for the stereo reflections.
 To audition any recipe without a headset: `node tools/render-sounds.mjs out whoosh`.
 
 ## Tech notes
@@ -166,15 +192,21 @@ To audition any recipe without a headset: `node tools/render-sounds.mjs out whoo
 - Explosions run on a stateless GPU particle pool (~96k particles): the CPU writes spawn
   data once and the vertex shader integrates drag + gravity ballistics analytically every
   frame (`src/particles.js`) — Quest-friendly.
-- The pool renders everything in **one draw call** through a sprite atlas of real
+- The point layer uses **one draw call** and a sprite atlas of real
   particle textures (Kenney Particle Pack, CC0 — smoke puffs, 4/6-point star sparkles,
   a crackle branch, an anamorphic flare): stars are **velocity-stretched** along their
   screen-space motion like a long-exposure photograph; premultiplied-alpha blending
   keeps stars additive while gunpowder smoke actually *occludes* the sky behind it;
-  smoke is lit by the moon, the basin-wide burst wash, and the strongest live flash —
+  smoke is lit by the moon, the basin-wide burst wash and up to eight local flashes —
   so every shell illuminates its own smoke from inside, and old smoke blooms when the
   next shell breaks beside it. Relay ("ghost") stars carry a second composition color
   and switch mid-fall with an ignition pop, like the real two-stage stars.
+- A second draw call draws up to 3,072 continuous trails (`src/trails.js`). Each eye
+  projects the last stretch of a star's trajectory onto a tapered strip. The vertex shader
+  evaluates the same drag and gravity as the moving core, so trails follow head turns.
+- The salt lake (`src/playa.js`) shades the reflection of each burst light against
+  three layers of moving ripples. The sky, smoke and water share the light positions
+  and colors. No second scene render or screen-space history is needed.
 - Terrain is an analytic dune heightfield (`src/terrain.js`), so planting, walking, item
   drops and rocket ground-hits all sample the exact same function.
 - Lighting is full PBR: a tiny procedural equirect night sky on `scene.environment`
@@ -207,13 +239,22 @@ To audition any recipe without a headset: `node tools/render-sounds.mjs out whoo
 ## Development
 
 ```sh
-npm install        # dev deps only (three for vendoring, playwright-core for QA)
+npm ci             # development dependencies only
 npm start          # http://localhost:8080
-npm test           # audio allocation and lifecycle regression tests
+npm test           # audio, frame metrics, aiming, loops and trail lifetimes
+npm run test:stage # touch, mouse, keyboard, camp fallback and actual loop replay
+npm run test:effects # pattern geometry, delayed blooms, trails and emitter cleanup
+npm run test:quest # Quest 3 stereo, both controllers, triggers, grips, sticks and buttons
 npm run test:performance # rendering work, particle lifetimes, wheel density, XR settings
 npm run test:audio:browser # real Web Audio stress + entire show/sandbox audio render
-node tools/screenshot.mjs shots   # headless smoke test + screenshots
+node tools/show-test.mjs # cue timing, particle budgets, finale and reset (requires npm start)
 ```
+
+The stage and Quest tests start temporary servers. Set `TEST_URL` to target an
+existing server. The Quest test injects Meta's [Immersive Web Emulation Runtime](https://github.com/meta-quest/immersive-web-emulation-runtime)
+into a separate Chromium context. Its virtual Touch controllers drive the browser's
+WebXR events and gamepads. The runtime is a development dependency. Check frame
+delivery, visual scale, controller vibration and the stereo mix on physical hardware.
 
 The audio browser test starts its own local server and uses installed Chrome/Edge,
 `CHROMIUM_PATH`, or Playwright's Chromium. It runs the actual show, fireworks,
@@ -241,3 +282,7 @@ MIT licensed. Nearly all art and audio are procedural; the exceptions are credit
 [`assets/textures/README.md`](assets/textures/README.md) (sky and moon imagery, and the
 CC0 Kenney particle sprites the fireworks are drawn with) and
 [`assets/sounds/LICENSE.txt`](assets/sounds/LICENSE.txt) (two CC0 explosion recordings).
+
+
+The title uses [Anton](assets/fonts/anton-LICENSE.txt) and
+[DM Sans](assets/fonts/dm-sans-LICENSE.txt), bundled under the SIL Open Font License.

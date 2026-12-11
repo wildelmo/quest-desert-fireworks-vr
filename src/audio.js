@@ -236,14 +236,16 @@ export class AudioEngine {
    * desktop mode and on tab visibility changes, so quitting the headset
    * doesn't leave desert wind playing in a flat browser tab. Fades the
    * master bus, then suspends the context entirely (no CPU, no sound).
+   * A muted, visible game keeps its clock moving so unmuting doesn't
+   * release all of the queued reports at once.
    */
-  setActive(on) {
+  setActive(on, muted = false) {
     if (!this.ctx) return;
     this._wantActive = on;
     clearTimeout(this._suspendTimer);
     if (on) {
       if (this.ctx.state === 'suspended') this.ctx.resume();
-      this.master.gain.setTargetAtTime(0.85, this.ctx.currentTime, 0.1);
+      this.master.gain.setTargetAtTime(muted ? 0 : 0.85, this.ctx.currentTime, 0.1);
     } else {
       this.master.gain.setTargetAtTime(0, this.ctx.currentTime, 0.08);
       this._suspendTimer = setTimeout(() => {

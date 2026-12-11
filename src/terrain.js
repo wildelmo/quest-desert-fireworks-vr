@@ -17,9 +17,10 @@ export function terrainHeight(x, z) {
   // Flatten the campsite: the big forms go to zero within ~9 m of origin
   // (blending out to 40 m), but a residual of the centimetre ripple survives
   // everywhere — a perfectly planar camp reads as a billiard table underfoot.
-  // Beyond 40 m this is exactly dunes + swell + ripple, same as ever.
+  // The playa shares a level bed with the campsite and blends back into dunes.
   const d = Math.hypot(x, z);
-  const flat = smoothstep(9, 40, d);
+  const playa = Math.hypot((x - 4) / 80, (z + 45) / 42);
+  const flat = smoothstep(9, 40, d) * smoothstep(1.16, 1.65, playa);
   return (dunes + swell) * flat + ripple * (0.3 + 0.7 * flat);
 }
 
@@ -35,7 +36,7 @@ function makeSandTexture() {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#8a6f4d';
+  ctx.fillStyle = '#c2a78a';
   ctx.fillRect(0, 0, size, size);
 
   // grain
@@ -90,7 +91,7 @@ function makeSandNormalMap() {
       const ripple = Math.sin(TAU * (u * 23) + meander) * patch;
       // secondary faint set at a slight angle (cross-wind history)
       const ripple2 = 0.3 * Math.sin(TAU * (u * 41 + v * 5) + 1.7);
-      const grain = (rand() - 0.5) * 0.9;
+      const grain = (rand() - 0.5) * 0.38;
       H[y * size + x] = ripple * 0.35 + ripple2 + grain;
     }
   }
@@ -191,7 +192,7 @@ export function createTerrain() {
   const mat = new THREE.MeshStandardMaterial({
     map: makeSandTexture(),
     normalMap: makeSandNormalMap(),
-    normalScale: new THREE.Vector2(0.55, 0.55),
+    normalScale: new THREE.Vector2(0.36, 0.36),
     vertexColors: true,
     roughness: 0.93,
     metalness: 0,

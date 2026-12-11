@@ -1,0 +1,296 @@
+import * as THREE from 'three';
+import { clamp } from './utils.js';
+import { terrainHeight } from './terrain.js';
+
+// A cue can contain a second, delayed break. Keeping these recipes in the
+// scene (not the UI) lets the two controllers and the desktop share them.
+export const EFFECTS = [
+  { name: 'Crown', pattern: 'chrys', a: 0xffa532, b: 0xffefb4, size: 1.12, heart: 'strobe' },
+  { name: 'Bloom', pattern: 'dahlia', a: 0xff1140, b: 0xff91b6, size: 1.02, heart: 'ring' },
+  { name: 'Orbit', pattern: 'saturn', a: 0x1ceccb, b: 0x66aaff, size: 0.88, heart: 'peony' },
+  { name: 'Willow', pattern: 'willow', a: 0xb06aff, b: 0xf8acff, size: 1.19, heart: 'leaves' },
+  { name: 'Frost', pattern: 'corona', a: 0x358aff, b: 0x81e8ff, size: 0.95, heart: 'crackle' },
+  { name: 'Cascade', pattern: 'kamuro', a: 0xffc255, b: 0xfff4d5, size: 1.24, heart: 'thousandbloom' },
+];
+
+export class Conductor {
+  constructor(fireworks, world) {
+    this.fw = fireworks;
+    this.world = world;
+    this.index = 0;
+    this.shots = 0;
+    this.next = new Map();
+    this.resetLoop();
+  }
+
+  // Record world-space launches, not head poses. The loop stays over
+  // the same part of the lake when you turn or walk through the camp.
+  resetLoop() {
+    this.mode = 'idle';
+    this.cues = [];
+    this.cursor = 0;
+  }
+
+  toggleLoop() {
+    if (this.world.show.running || this.world.detonator.anim === 'down') return;
+    if (this.mode === 'idle') {
+      this.mode = 'recording';
+      this.start = this.fw.time;
+    } else if (this.mode === 'recording' && this.cues.length) {
+      this.mode = 'playing';
+      this.duration = Math.max(2, this.fw.time - this.start + 0.35);
+      // Leave room after the last launch for its report.
+      this.start = this.fw.time + 0.35;
+    } else this.resetLoop();
+  }
+
+  update() {
+    if (this.mode === 'idle') return;
+    if (this.world.show.running) return this.resetLoop();
+    if (this.mode === 'recording') {
+      if (this.fw.time - this.start >= 20) this.toggleLoop();
+      return;
+    }
+    const t = this.fw.time - this.start;
+    while (this.cursor < this.cues.length && this.cues[this.cursor].time <= t) {
+      this.fire(this.cues[this.cursor++]);
+    }
+    if (t >= this.duration) {
+      this.start += this.duration;
+      this.cursor = 0;
+    }
+  }
+
+  toggleShow() {
+    this.resetLoop();
+    const { show, detonator } = this.world;
+    if (show.running) show.stop();
+    else if (detonator.anim === 'down') detonator.rearm();
+    else detonator.autoPlunge();
+  }
+
+  // Intersect the aim ray with a dome. Invert the display comet's exact
+  // drag-integrated trajectory so that it opens under the pointer, even
+  // when looking up in VR. Keep low taps clear of the far bank.
+  launch(origin, ray, source, repeat = false) {
+    const fw = this.fw;
+    if (fw.time < (this.next.get(source) ?? -1)) return false;
+    const effect = EFFECTS[this.index];
+    const dir = ray.clone().normalize();
+    if (dir.y < 0.19) {
+      dir.y = 0;
+      dir.normalize().multiplyScalar(0.98);
+      dir.y = 0.2;
+    }
+    const goal = origin.clone().addScaledVector(dir, 94);
+    const pad = origin.clone().lerp(goal, 0.7);
+    pad.y = terrainHeight(pad.x, pad.z) + 0.22;
+    goal.y = Math.max(pad.y + 15, goal.y);
+    const flightT = 0.88 + clamp((goal.y - pad.y) / 120, 0, 0.65);
+    const k = (1 - Math.exp(-0.35 * flightT)) / 0.35;
+    const velocity = goal.clone().sub(pad);
+    velocity.y += (9.81 * 0.9 * (flightT - k)) / 0.35;
+    velocity.divideScalar(k);
+    // A sustained sweep interleaves smaller, shorter-lived shells. Bound
+    // both player hands independently and leave room for the main show.
+    const small = repeat || this.world.show.running || this.mode === 'playing';
+    this.next.set(source, fw.time + (this.world.show.running ? 0.65 : 0.34));
+    this.shots++;
+    const cue = { pad, velocity, effect, flightT, small };
+    if (this.mode === 'recording') {
+      cue.time = fw.time - this.start;
+      this.cues.push(cue);
+    }
+    this.fire(cue);
+    return true;
+  }
+
+  fire({ pad, velocity, effect, flightT, small }) {
+    const fw = this.fw;
+    const size = effect.size * (small ? 0.58 : 1);
+    fw.mortarShot(pad, {
+      dir: velocity,
+      speed: velocity.length(),
+      flightT,
+      size,
+      palette: effect,
+      pattern: effect.pattern,
+      tail: small ? undefined : 'glitter',
+      sound: small ? 'med' : 'big',
+      driftScale: 0.048,
+      onBurst: small
+        ? undefined
+        : (pos) => {
+            fw.schedule(0.58, () =>
+              fw.burst(pos, {
+                pattern: effect.heart,
+                palette: { a: effect.b, b: 0xfff2cf },
+                size: 0.38,
+                sound: 'small',
+                noFlash: true,
+              })
+            );
+          },
+    });
+  }
+}
+
+// Tiny diagrams of the six effects, drawn in the colors of the real stars.
+function icon(effect, i) {
+  let paths = '';
+  const n = [22, 15, 23, 16, 12, 18][i];
+  for (let j = 0; j < n; j++) {
+    const angle = (j * 2 * Math.PI) / n;
+    const r = j % 2 ? 17 : 13;
+    const x = Math.cos(angle) * r,
+      y = Math.sin(angle) * r;
+    const d =
+      i === 2
+        ? 'M' + x + ' ' + y * 0.48 + 'v1'
+        : i === 3 || i === 5
+          ? 'M0 0 Q' + x + ' ' + (y - 13) + ' ' + x + ' ' + (6 + y * 0.7)
+          : 'M' + x * 0.19 + ' ' + y * 0.19 + ' L' + x * 0.77 + ' ' + y * 0.77 + ' M' + x + ' ' + y + 'v0.6';
+    paths +=
+      '<path stroke="#' + (j % 3 ? effect.a : effect.b).toString(16).padStart(6, '0') + '" d="' + d + '"/>';
+  }
+  return (
+    '<svg aria-hidden="true" viewBox="-21 -21 42 42">' +
+    paths +
+    '<circle r="' +
+    (i === 2 ? 6 : 1.5) +
+    '" stroke="white"/></svg>'
+  );
+}
+
+export function setupStage(ix, director, enterCamp, exit) {
+  const { camera, renderer, world } = ix;
+  const ui = document.querySelector('#play-ui');
+  const choices = document.querySelector('#choices');
+  const toggle = document.querySelector('#show-toggle');
+  const loop = document.querySelector('#loop');
+  const hint = document.querySelector('#hint');
+  const canvas = renderer.domElement;
+  const ray = new THREE.Raycaster();
+  let active = false,
+    pointer = null,
+    messageUntil = 0,
+    lastShowing = false;
+  let idleAt = 0;
+  const wake = () => {
+    if (!active) return;
+    idleAt = ix.fireworks.time + 4;
+    document.body.classList.remove('watching');
+  };
+  window.addEventListener('pointermove', wake);
+  window.addEventListener('pointerdown', wake);
+  window.addEventListener('keydown', wake);
+  const buttons = EFFECTS.map((effect, i) => {
+    const button = document.createElement('button');
+    button.innerHTML = icon(effect, i) + effect.name;
+    button.onclick = (e) => {
+      select(i);
+      // A pointer selection should leave Space available for a center shot.
+      if (e.detail) button.blur();
+    };
+    choices.append(button);
+    return button;
+  });
+  function select(i) {
+    director.index = i;
+    buttons.forEach((b, j) => b.setAttribute('aria-pressed', String(i === j)));
+  }
+  function shoot(x, y, repeat) {
+    ray.setFromCamera({ x: x * 2 - 1, y: 1 - y * 2 }, camera);
+    if (director.launch(ray.ray.origin, ray.ray.direction, 'screen', repeat)) hint.style.opacity = '0';
+  }
+  canvas.addEventListener('pointerdown', (e) => {
+    if (!active || e.button !== 0) return;
+    canvas.setPointerCapture(e.pointerId);
+    pointer = { id: e.pointerId, x: e.clientX / innerWidth, y: e.clientY / innerHeight };
+    shoot(pointer.x, pointer.y, false);
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (pointer?.id !== e.pointerId) return;
+    pointer.x = e.clientX / innerWidth;
+    pointer.y = e.clientY / innerHeight;
+  });
+  for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    canvas.addEventListener(event, (e) => {
+      if (e.pointerId === pointer?.id) pointer = null;
+    });
+  }
+  window.addEventListener('blur', () => {
+    pointer = null;
+  });
+  window.addEventListener('keydown', (e) => {
+    if (!active || e.repeat) return;
+    if (e.key === 'Escape') exit();
+    if (e.code === 'KeyL') director.toggleLoop();
+    if (/^[1-6]$/.test(e.key)) select(Number(e.key) - 1);
+    if (e.code === 'Space' && e.target.tagName !== 'BUTTON') {
+      e.preventDefault();
+      shoot(0.5, 0.46, false);
+    }
+  });
+  document.querySelector('#camp').onclick = enterCamp;
+  document.querySelector('#back-btn').onclick = exit;
+  toggle.onclick = () => director.toggleShow();
+  loop.onclick = () => director.toggleLoop();
+  function layout() {
+    const narrow = camera.aspect < 0.88;
+    const showing = world.show.running || world.detonator.anim === 'down';
+    camera.fov = narrow ? 96 : showing ? 84 : 67;
+    camera.rotation.set(narrow ? 0.46 : showing ? 0.49 : 0.285, 0, 0);
+    camera.updateProjectionMatrix();
+    ix.player.position.set(narrow ? 6 : 4, 0, narrow ? 3 : -2.8);
+    ix.player.rotation.set(0, -0.025, 0);
+    ix.player.updateMatrixWorld();
+  }
+  return {
+    layout,
+    get active() {
+      return active;
+    },
+    enter(show) {
+      ui.hidden = false;
+      active = true;
+      wake();
+      select(director.index);
+      if (show && !world.show.running) director.toggleShow();
+      layout();
+      canvas.style.cursor = 'crosshair';
+      hint.textContent = show ? 'Tap the sky to join in' : 'Tap the sky to launch · Hold to fire a volley';
+      hint.style.opacity = '1';
+      messageUntil = ix.fireworks.time + 4;
+    },
+    leave() {
+      pointer = null;
+      director.resetLoop();
+      document.body.classList.remove('watching');
+      ui.hidden = true;
+      active = false;
+      canvas.style.cursor = '';
+    },
+    update() {
+      if (!active) return;
+      if (pointer) shoot(pointer.x, pointer.y, true);
+      if (ix.fireworks.time > messageUntil) hint.style.opacity = '0';
+      const showing = world.show.running || world.detonator.anim === 'down';
+      const recording = director.mode === 'recording';
+      const label = recording
+        ? 'Play loop · ' + Math.ceil(20 - (ix.fireworks.time - director.start)) + 's'
+        : director.mode === 'playing'
+          ? 'Stop loop'
+          : 'Record loop';
+      if (loop.textContent !== label) loop.textContent = label;
+      if (loop.hidden !== showing) loop.hidden = showing;
+      const hide = showing && ix.fireworks.time > idleAt && !pointer;
+      document.body.classList.toggle('watching', hide);
+      if (showing !== lastShowing) {
+        layout();
+        toggle.textContent = showing ? 'Stop show' : 'Watch show';
+        lastShowing = showing;
+      }
+    },
+  };
+}

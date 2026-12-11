@@ -12,6 +12,8 @@ import { COLOSSUS_POS } from './colossus.js';
 import { Interactions, XRHand, DesktopControls } from './input.js';
 import { WIND } from './wind.js';
 import { randRange, randPick, clamp } from './utils.js';
+import { Conductor, setupStage } from './conductor.js';
+import { titleScene } from './title.js';
 import { FrameMetrics } from './frame-metrics.js';
 
 const params = new URLSearchParams(location.search);
@@ -19,7 +21,14 @@ const params = new URLSearchParams(location.search);
 // ---------------------------------------------------------------------------
 // renderer / scene / rig
 
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+const canvas = document.createElement('canvas');
+canvas.addEventListener('webglcontextcreationerror', () => {
+  document.querySelector('#error').textContent =
+    'This scene needs WebGL 2. Enable hardware acceleration or try a different browser.';
+  document.querySelector('#actions').hidden = true;
+  document.querySelector('#utilities').hidden = true;
+});
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.xr.enabled = true;
@@ -68,9 +77,12 @@ camera.position.set(0, 1.65, 0);        // desktop eye height; XR overrides
 scene.add(player);
 
 window.addEventListener('resize', () => {
+  if (renderer.xr.isPresenting) return;
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
+  if (attract.active) title.layout();
+  if (stage.active) stage.layout();
 });
 
 // ---------------------------------------------------------------------------
@@ -95,150 +107,149 @@ const btnVR = document.getElementById('btn-vr');
 const btnDesktop = document.getElementById('btn-desktop');
 
 let xrSession = null;
+let muted = false;
+const utilities = document.querySelector('#utilities');
+const soundBtn = document.querySelector('#sound-btn');
+const fullBtn = document.querySelector('#full-btn');
+const help = document.querySelector('#help');
+const director = new Conductor(fireworks, world);
+interactions.director = director;
+const stage = setupStage(interactions, director, () => startDesktop(true), exit);
+const attract = { active:false, enabled:!params.get('demo') && !params.get('autostart') };
+let title;
+
+function syncAudio() {
+  if (audio.ctx) audio.setActive(!document.hidden && !attract.active, muted);
+}
+function startAudio() {
+  audio.init().then(syncAudio).catch(err => console.warn('Audio unavailable', err));
+  if (muted) syncAudio();
+}
+function setUtility(button, label, icon) {
+  button.title = label;
+  button.setAttribute('aria-label', label);
+  button.querySelector('use').setAttribute('href', '#' + icon);
+}
+soundBtn.onclick = () => {
+  muted = !muted;
+  setUtility(soundBtn, muted ? 'Enable sound' : 'Mute sound', muted ? 'mute' : 'sound');
+  syncAudio();
+};
+document.addEventListener('visibilitychange',syncAudio);
+fullBtn.hidden = !document.fullscreenEnabled;
+fullBtn.onclick = async () => {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await document.documentElement.requestFullscreen();
+  } catch { fullBtn.hidden = true; }
+};
+document.addEventListener('fullscreenchange', () => {
+  const open = !!document.fullscreenElement;
+  setUtility(fullBtn, open ? 'Exit fullscreen' : 'Fullscreen', open ? 'shrink' : 'full');
+});
+document.querySelector('#btn-help').onclick = () => help.showModal();
+help.addEventListener('click',e=>{ if (e.target===help && !help.matches(':hover')) help.close(); });
+
+function resetView() {
+  camera.position.set(0,1.65,0);
+  camera.rotation.set(0,0,0);
+  camera.fov = 70;
+  camera.updateProjectionMatrix();
+  player.position.set(-0.7,0,0.2);
+  player.rotation.set(0,0,0);
+}
+function attractStart() {
+  if (!attract.enabled) return;
+  stage.leave();
+  overlay.classList.remove('hidden');
+  overlay.inert = false;
+  utilities.hidden = false;
+  attract.active = true;
+  audio.setActive(false);
+  if (world.show.running) world.show.stop();
+  if (world.detonator.anim === 'down') world.detonator.rearm();
+  title ??= titleScene(interactions);
+  title.enter();
+}
+function enter() {
+  if (attract.active) {
+    title.leave();
+    attract.active = false;
+  }
+  if (!params.get('demo')) resetView();
+  stage.leave();
+  overlay.classList.add('hidden');
+  overlay.inert = true;
+  startAudio();
+}
 
 async function checkVR() {
   try {
     if (navigator.xr && await navigator.xr.isSessionSupported('immersive-vr')) {
-      btnVR.disabled = false;
-      btnVR.textContent = 'Start VR';
-      return;
+      btnVR.hidden = false;
+      btnDesktop.classList.remove('primary');
     }
-  } catch { /* fall through */ }
-  // no headset: don't park a dead green button front and center — promote
-  // desktop to the primary action and say where the real thing lives
-  btnVR.hidden = true;
-  btnDesktop.classList.add('primary');
-  btnDesktop.textContent = 'Explore the Desert';
-  document.getElementById('vr-note').hidden = false;
+  } catch { /* desktop and touch remain available */ }
 }
 checkVR();
 
-btnVR.addEventListener('click', async () => {
+btnVR.onclick = async () => {
+  const status = document.querySelector('#error');
+  btnVR.disabled = true;
+  status.textContent = '';
   try {
-    btnVR.disabled = true;
-    btnVR.textContent = 'Entering…';
-    // requestSession FIRST, while the click's transient activation is fresh —
-    // synthesizing the sample library can take long enough on a slow CPU to
-    // lose the user-gesture window. Audio builds while the headset fades up.
-    // no 'hand-tracking': XRHand only implements controller input, and a
-    // requested-but-dead feature strands hands-only players in a frozen void.
-    // Ask again when pinch-grab actually exists.
+    // Request the session before spending the user gesture on Web Audio.
     xrSession = await navigator.xr.requestSession('immersive-vr', {
       optionalFeatures: ['local-floor', 'bounded-floor'],
     });
-    audio.init().then(() => { if (xrSession) audio.setActive(true); });
     xrSession.addEventListener('end', () => {
       xrSession = null;
-      overlay.classList.remove('hidden');
-      btnVR.disabled = false;
-      btnVR.textContent = 'Start VR';
-      // back at the menu: don't leave desert wind playing in the flat tab
-      audio.setActive(false);
-      floorOffset = 0;
-      floorCheck = 0;
+      floorOffset = floorCheck = 0;
+      resetView();
       attractStart();
-    });
-    attractStop();
+    }, { once:true });
+    enter();
+    utilities.hidden = true;
     floorOffset = 0;
-    floorCheck = 2.0;
+    floorCheck = 2;
     await renderer.xr.setSession(xrSession);
-    overlay.classList.add('hidden');
   } catch (err) {
-    console.error('Failed to start VR session:', err);
-    btnVR.disabled = false;
-    btnVR.textContent = 'VR failed to start';
-    audio.setActive(false);
-  }
-});
+    status.textContent = 'VR could not start. Allow headset access and try again.';
+    console.warn(err);
+    if (xrSession) await xrSession.end();
+  } finally { btnVR.disabled = false; }
+};
 
-async function startDesktop(withPointerLock) {
-  attractStop();
-  // drop the player in immediately; the sample library synthesizes in the
-  // background and the wind fades up whenever it's ready
-  overlay.classList.add('hidden');
-  audio.init().then(() => {
-    if (!overlay.classList.contains('hidden')) return; // bailed back to menu
-    audio.setActive(true);
-  });
-  if (params.get('demo')) return; // spectator mode: no controls fighting the orbit
-  if (!interactions.desktop) {
-    interactions.desktop = new DesktopControls(interactions);
-  }
+function startDesktop(withPointerLock) {
+  enter();
+  utilities.hidden = true;
+  if (params.get('demo')) return;
+  interactions.desktop ??= new DesktopControls(interactions);
+  interactions.desktop.yaw = interactions.desktop.pitch = 0;
   interactions.desktop.enable();
-  if (withPointerLock) {
-    try {
-      const p = renderer.domElement.requestPointerLock?.();
-      p?.catch?.(() => { /* headless / no gesture */ });
-    } catch { /* unsupported */ }
-  }
+  if (withPointerLock) interactions.desktop.lockMouse();
 }
-btnDesktop.addEventListener('click', () => startDesktop(true));
-
-// the in-world EXIT sign: end the VR session / drop back to the menu.
-// A web page can't close the browser itself; window.close() is attempted as
-// a best effort (it only works for script-opened tabs).
-let exiting = false;
-interactions.onExit = () => {
-  if (exiting) return;
-  exiting = true;
-  setTimeout(() => { exiting = false; }, 1500);
-  if (renderer.xr.isPresenting) {
-    xrSession?.end(); // the session 'end' handler shows the menu and mutes
-  } else {
-    interactions.desktop?.disable();
+function play(show) {
+  enter();
+  stage.enter(show);
+}
+btnDesktop.onclick = () => play(false);
+document.querySelector('#btn-show').onclick = () => play(true);
+function exit() {
+  if (xrSession) { xrSession.end(); return; }
+  if (interactions.desktop?.enabled) {
+    if (interactions.desktop.held) interactions.desktop.toggleGrab();
+    interactions.desktop.disable();
     document.exitPointerLock?.();
-    overlay.classList.remove('hidden');
-    audio.setActive(false);
-    attractStart();
   }
-  setTimeout(() => { try { window.close(); } catch { /* not script-opened */ } }, 500);
-};
-
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) {
-    audio.setActive(false);
-  } else if (xrSession || interactions.desktop?.enabled) {
-    audio.setActive(true);
-  }
+  // Automated desktop launches skip the title only on first load.
+  attract.enabled = true;
+  attractStart();
+}
+interactions.onExit = exit;
+document.addEventListener('keydown', e => {
+  if (interactions.desktop?.enabled && e.code === 'KeyM') exit();
 });
-
-// ---------------------------------------------------------------------------
-// attract mode: while the menu is up, the desert plays behind the glass —
-// a slow pan and the odd far-off shell, so the first thing a player sees is
-// the game selling itself, not a wall of text over a black void.
-
-const attract = {
-  enabled: !params.get('demo') && !params.get('autostart'),
-  active: false,
-  next: 2.5,
-  baseYaw: 0,
-};
-
-function attractStart() {
-  if (!attract.enabled) return;
-  attract.active = true;
-  attract.next = 2.0;
-  attract.baseYaw = player.rotation.y;
-  camera.rotation.x = 0.35;             // tilt up enough to catch the breaks
-}
-
-function attractStop() {
-  if (!attract.active) return;
-  attract.active = false;
-  player.rotation.y = attract.baseYaw;  // hand the rig back where it started
-  camera.rotation.x = 0;
-}
-
-function attractUpdate(dt) {
-  player.rotation.y += dt * 0.012;      // barely-perceptible pan
-  attract.next -= dt;
-  if (attract.next > 0) return;
-  attract.next = randRange(3.5, 6.5);
-  // aerial-weighted and far enough out that the breaks land in the visible
-  // frame under the menu card, never a prop poking into the near field
-  const type = randPick(['rocketMed', 'rocketMed', 'rocketLarge', 'rocketLarge', 'rocketGrand', 'rocketSmall', 'cake']);
-  spawnFieldFirework(type, 70, 140, 30);
-}
 
 // plant + light a firework somewhere in the camera's forward field
 function spawnFieldFirework(type, rMin, rMax, spread) {
@@ -301,7 +312,7 @@ if (params.get('autostart') === 'desktop' || params.get('demo')) {
 }
 
 // expose for tests / tinkering
-window.__app = { scene, camera, player, renderer, fireworks, world, audio, pool, interactions, WIND, THREE };
+window.__app = { scene, camera, player, renderer, fireworks, world, audio, pool, interactions, director, stage, WIND, THREE };
 const frameMetrics = new FrameMetrics();
 window.__app.getPerformance = () => ({
   ...frameMetrics.snapshot(renderer.xr.getSession()?.frameRate),
@@ -320,6 +331,7 @@ attractStart();
 
 const clock = new THREE.Clock();
 const _headWorld = new THREE.Vector3();
+let firstFrame = true;
 let time = 0;
 let floorOffset = 0;  // rig lift when the runtime lacks a floor reference
 let floorCheck = 0;   // countdown to the one-shot head-height sanity sample
@@ -353,7 +365,9 @@ renderer.setAnimationLoop((timestamp) => {
   fireworks.update(dt, time);
   interactions.update(dt, time);
   if (demo) demoUpdate(dt, time);
-  if (attract.active) attractUpdate(dt);
+  if (attract.active) title.update(dt);
+  director.update();
+  stage.update();
 
   // gl_PointSize is in framebuffer pixels — in XR that's the eye buffer,
   // not the mirror canvas
@@ -369,5 +383,9 @@ renderer.setAnimationLoop((timestamp) => {
   audio.updateListener(renderer.xr.isPresenting ? renderer.xr.getCamera() : camera);
 
   renderer.render(scene, camera);
+  if (firstFrame) {
+    document.body.classList.remove('loading');
+    firstFrame = false;
+  }
   frameMetrics.record(timestamp, performance.now() - submissionStart);
 });

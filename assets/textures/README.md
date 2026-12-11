@@ -21,3 +21,8 @@
   MIT-licensed [CoryG89/MoonDemo](https://github.com/CoryG89/MoonDemo)
   repository (`img/maps/moon.jpg`) and downscaled from 4096x2048 to 2048x1024
   for web delivery.
+
+- `title.webp` and `title-portrait.webp` are first-frame renders of the game
+  for landscape and portrait screens. They appear only during startup while
+  WebGL loads. The live title, water and fireworks use the same scene as play.
+  The Milky Way and lunar imagery visible in game captures are credited above.

@@ -11,6 +11,7 @@
 //          logic so the whole game is testable without a headset.
 
 import * as THREE from 'three';
+import { EFFECTS } from './conductor.js';
 import { terrainHeight, terrainNormal } from './terrain.js';
 import { clamp, randRange, randPick } from './utils.js';
 
@@ -479,6 +480,10 @@ export class XRHand {
   constructor(index, interactions) {
     this.ix = interactions;
     const { renderer } = interactions;
+    // The pointer pose is independent of the grip (and differs between
+    // Touch generations). Never infer aim from the plastic model.
+    this.pointer = renderer.xr.getController(index);
+    interactions.player.add(this.pointer);
     this.grip = renderer.xr.getControllerGrip(index);
     this.grip.name = `grip${index}`;
     interactions.player.add(this.grip);
@@ -518,6 +523,7 @@ export class XRHand {
 
     this.grip.addEventListener('connected', (e) => {
       this.gamepad = e.data.gamepad ?? null;
+      this._displayIndex = -1;
       this.handedness = e.data.handedness;
       if (!this.visual) {
         this.visual = buildControllerVisual(this.handedness);
@@ -526,6 +532,9 @@ export class XRHand {
     });
     this.grip.addEventListener('disconnected', () => {
       this.gamepad = null;
+      this.painting = this._gripDown = this.triggerHeld = false;
+      this._effectDown = this._showDown = this._loopDown = false;
+      if (this.tag) this.tag.visible = false;
       // don't strand a held item (or the torch, or the plunger!) on a dead
       // controller — that hand could otherwise never grab again
       if (this.held) {
@@ -542,7 +551,10 @@ export class XRHand {
     this.grip.addEventListener('squeezeend', () => this._gripEdge(false));
     // trigger also grabs — friendlier for first-time players
     this.grip.addEventListener('selectstart', () => { if (!this.held) this._gripEdge(true, true); });
-    this.grip.addEventListener('selectend', () => { if (this.triggerHeld) this._gripEdge(false, true); });
+    this.grip.addEventListener('selectend', () => {
+      this.painting = false;
+      if (this.triggerHeld) this._gripEdge(false, true);
+    });
   }
 
   /**
@@ -681,10 +693,86 @@ export class XRHand {
         this.pulse(0.35, 45, 2);
       }
     } else {
+      if (fromTrigger && this.ix.director && this._aimLaunch(false)) {
+        this.painting = true;
+        return;
+      }
       // closed on air: soft double tick so the miss is felt, not guessed
       this.pulse(0.1, 20, 1);
       this.pulse(0.1, 20, 1, 90);
     }
+  }
+
+  _aimLaunch(repeat) {
+    const dir = this.pointer.getWorldDirection(_v2).negate();
+    if (dir.y < -0.05 || !this.pointer.visible) return false;
+    if (!this.ix.director.launch(this.ix.camera.getWorldPosition(_v1), dir, this, repeat)) return false;
+    this.pulse(0.35, 55, 1);
+    return true;
+  }
+
+  // A small transient legend follows each hand. Once it fades the ring
+  // keeps the selected color, leaving the view of the sky unobstructed.
+  _updateDirector(gp,dt) {
+    const director = this.ix.director;
+    if (!director || !this.visual) return;
+    const right = this.handedness === 'right';
+    const change = !!gp.buttons?.[4]?.pressed;
+    const loop = !right && !!gp.buttons?.[5]?.pressed;
+    const show = right && !!gp.buttons?.[5]?.pressed;
+    if (change && !this._effectDown) {
+      director.index = (director.index + (right ? 1 : EFFECTS.length-1)) % EFFECTS.length;
+      this.pulse(0.22,30);
+    }
+    if (show && !this._showDown) {
+      director.toggleShow();
+      this.pulse(0.45,80);
+    }
+    if (loop && !this._loopDown) {
+      director.toggleLoop();
+      this.pulse(0.4,65);
+    }
+    this._loopDown = loop;
+    this._effectDown = change;
+    this._showDown = show;
+    if (this.painting && !this.held && !this.plunger) this._aimLaunch(true);
+    if (this._displayIndex !== director.index || this._displayMode !== director.mode) {
+      if (!this.tag) {
+        const canvas = document.createElement('canvas');
+        canvas.width = 512;
+        canvas.height = 152;
+        const tex = new THREE.CanvasTexture(canvas);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        this.tag = new THREE.Sprite(new THREE.SpriteMaterial({map:tex,depthWrite:false,toneMapped:false}));
+        this.tag.scale.set(0.17,0.05,1);
+        this.grip.add(this.tag);
+      }
+      const effect = EFFECTS[director.index];
+      this.visual.children[1].material.emissive.set(effect.a);
+      const tex = this.tag.material.map;
+      const ctx = tex.image.getContext('2d');
+      ctx.clearRect(0,0,512,152);
+      ctx.fillStyle = '#0a1022ec';
+      ctx.beginPath();
+      ctx.roundRect(0,0,512,152,32);
+      ctx.fill();
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#ffdb99';
+      ctx.font = 'bold 54px sans-serif';
+      ctx.fillText(effect.name,256,65);
+      ctx.fillStyle = 'white';
+      ctx.font = '36px sans-serif';
+      const action = director.mode === 'idle' ? 'Record' : director.mode === 'recording' ? 'Loop' : 'Stop';
+      ctx.fillText(right ? 'A  Next     B  Show' : 'X  Back     Y  ' + action,256,121);
+      tex.needsUpdate = true;
+      this.tag.position.set(right ? 0.095 : -0.095,0.06,0);
+      this._displayTime = this._displayIndex === -1 ? 7 : 2.4;
+      this._displayIndex = director.index;
+      this._displayMode = director.mode;
+    }
+    this._displayTime -= dt;
+    this.tag.visible = this._displayTime > 0 && !this.held && !this.plunger;
+    this.tag.material.opacity = clamp(this._displayTime*3,0,1);
   }
 
   // merged grip edge from squeeze events, the trigger, and the analog value.
@@ -852,6 +940,7 @@ export class XRHand {
       else if (v < 0.25 && this._gripDown) this._gripEdge(false);
     }
 
+    this._updateDirector(gp,dt);
     this._updateHover();
 
     if (!gp.axes) return;
@@ -929,27 +1018,46 @@ export class DesktopControls {
     });
     document.addEventListener('keyup', (e) => this.keys.delete(e.code));
     // stuck-walk bug: blur / lock-exit eats the keyup, so drop everything
-    window.addEventListener('blur', () => this.keys.clear());
+    window.addEventListener('blur', () => { this.keys.clear(); this.drag = null; });
     document.addEventListener('pointerlockchange', () => {
+      this.drag = null;
       if (document.pointerLockElement !== this.ix.renderer.domElement) this.keys.clear();
     });
+    // Embedded browsers can disallow pointer lock. Keep camp playable by
+    // dragging to look around, with a stationary click for the reticle.
+    document.addEventListener('pointerlockerror', () => { this.dragLook = true; });
     document.addEventListener('mousemove', (e) => {
-      if (!this.enabled || document.pointerLockElement !== this.ix.renderer.domElement) return;
+      if (!this.enabled) return;
+      if (document.pointerLockElement !== this.ix.renderer.domElement) {
+        if (!this.drag) return;
+        this.drag.distance += Math.abs(e.movementX) + Math.abs(e.movementY);
+      }
       this.yaw -= e.movementX * 0.0022;
       this.pitch = clamp(this.pitch - e.movementY * 0.0022, -1.45, 1.45);
     });
     document.addEventListener('mousedown', (e) => {
-      if (!this.enabled) return;
-      if (document.pointerLockElement !== this.ix.renderer.domElement) {
-        this.ix.renderer.domElement.requestPointerLock();
-        return;
-      }
-      if (e.button === 0) this.primaryAction();
+      if (!this.enabled || e.button !== 0) return;
+      if (document.pointerLockElement === this.ix.renderer.domElement) this.primaryAction();
+      else if (this.dragLook) this.drag = { distance: 0 };
+      else this.lockMouse();
+    });
+    document.addEventListener('mouseup', e => {
+      if (e.button !== 0 || !this.drag) return;
+      if (this.enabled && this.drag.distance < 4) this.primaryAction();
+      this.drag = null;
     });
     document.addEventListener('wheel', (e) => {
       if (!this.enabled || !this.held || this.held.isTorch) return;
       this.tilt = clamp(this.tilt + Math.sign(e.deltaY) * 0.09, -1.1, 1.1);
     });
+  }
+
+  async lockMouse() {
+    try {
+      await this.ix.renderer.domElement.requestPointerLock();
+    } catch {
+      this.dragLook = true;
+    }
   }
 
   enable() {
@@ -959,6 +1067,7 @@ export class DesktopControls {
   }
 
   disable() {
+    this.drag = null;
     this.enabled = false;
     this.reticle.style.display = 'none';
     this.hud.style.display = 'none';
@@ -1177,7 +1286,7 @@ export class DesktopControls {
       } else {
         const hit = this.aimHit();
         if (hit?.item) msg = hit.item.isTorch ? 'E — take the torch' : `E — grab ${hit.item.type.label}`;
-        else msg = 'E — grab · F — quick rocket';
+        else msg = (this.dragLook ? 'Drag to look · ' : '') + 'E — grab · F — quick rocket · M — menu';
       }
       if (msg !== this._lastMsg) { this.hud.textContent = msg; this._lastMsg = msg; }
     }

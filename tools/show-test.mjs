@@ -5,18 +5,14 @@
 //   - particle budget (real full-show run under a fast-forward loop,
 //     sampling pool cursor deltas per game-second; stomp tracking if the
 //     pool supports it)
-import { chromium } from 'playwright-core';
+import { launchTestBrowser } from './test-browser.mjs';
 
-const browser = await chromium.launch({
-  executablePath: '/opt/pw-browsers/chromium',
-  args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader',
-    '--autoplay-policy=no-user-gesture-required', '--no-sandbox'],
-});
+const browser = await launchTestBrowser();
 const page = await browser.newPage({ viewport: { width: 480, height: 320 } });
 const errs = [];
 page.on('pageerror', (e) => errs.push(e.message));
 page.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
-await page.goto('http://localhost:8080/?autostart=desktop', { waitUntil: 'load' });
+await page.goto((process.env.TEST_URL || 'http://localhost:8080') + '/?autostart=desktop', { waitUntil: 'load' });
 await page.waitForTimeout(2500);
 page.setDefaultTimeout(480000);
 
@@ -28,12 +24,24 @@ const r = await page.evaluate(async () => {
   const show = world.show;
   const out = {};
   const prof = {}; // numeric profile, reported alongside the booleans
-  const waitGame = (sec) => new Promise((res) => {
-    const t0 = fireworks.time;
-    const id = setInterval(() => {
-      if (fireworks.time - t0 >= sec) { clearInterval(id); res(); }
-    }, 50);
-  });
+  // Drive the same simulation clock for the opening, peak and rearm.
+  // Otherwise a software renderer can take minutes to reach cue one.
+  app.renderer.setAnimationLoop(null);
+  const samples = [[fireworks.time, pool.cursor]];
+  let now = fireworks.time;
+  let maxTrails = 0;
+  function step(dt) {
+    now += dt;
+    world.update(dt, now);
+    fireworks.update(dt, now);
+    pool.update(now, app.renderer.domElement.width, app.renderer.domElement.height);
+    maxTrails = Math.max(maxTrails, pool.trails.mesh.geometry.instanceCount);
+    samples.push([now, pool.cursor]);
+  }
+  function waitGame(sec) {
+    const frames = Math.ceil(sec / 0.04);
+    for (let i=0; i<frames; i++) step(sec / frames);
+  }
 
   // ---- 1) the prop exists, armed, handle up, wire laid ----
   out.armed = det.armed === true && det.norm === 1;
@@ -48,8 +56,6 @@ const r = await page.evaluate(async () => {
   // shove it all the way home — and start the particle-budget sampler
   // right away so the opening salvo (a top-3 spawn second) is covered
   if ('trackStomp' in pool) { pool.trackStomp = true; pool.stompedAlive = 0; }
-  const samples = [];
-  let rtSampler = setInterval(() => samples.push([fireworks.time, pool.cursor]), 100);
   det.dragTo(new THREE.Vector3(bar.x, bar.y - det.travel * 1.5, bar.z));
   det.endGrab();
   out.firedAtBottom = det.armed === false;
@@ -141,40 +147,27 @@ const r = await page.evaluate(async () => {
   out.soundDemotionRan = !!show.soundBudget && show.soundBudget.maxPlaysPerSec <= 25;
 
   // ---- 4) opening actually launches shells (events -> scheduled bursts) ----
-  await waitGame(8);
+  waitGame(8);
   out.zapArrived = show.sparkRun === null;
   out.openingLaunched = fireworks.events.length > 0 || fireworks.ambientPulse.energy > 0;
 
   // ---- 5) plunging again mid-show does nothing ----
   det.autoPlunge();
-  await waitGame(0.5);
+  waitGame(0.5);
   out.noDoubleFire = det.armed === false && det.anim !== 'down';
 
   // ---- 6) particle budget: run the WHOLE show under a fast-forward loop ----
-  // Swap the frame loop for a five-substep version: the identical update
-  // calls at dt=0.04 game-time, decoupled from the wall clock, rendering
-  // once per frame. The real program with its real spawns, ~3-5x wall
-  // speed; per-game-second cursor deltas stay exact.
-  clearInterval(rtSampler);
-  rtSampler = null;
-  let ffTime = fireworks.time;
-  app.renderer.setAnimationLoop(() => {
-    for (let s = 0; s < 5; s++) {
-      const dt = 0.04;
-      ffTime += dt;
-      world.update(dt, ffTime);
-      fireworks.update(dt, ffTime);
-      pool.update(ffTime, app.renderer.domElement.width, app.renderer.domElement.height);
+  let nextRender = 10;
+  while (show.running && show.time < 200) {
+    step(0.04);
+    if (show.time >= nextRender) {
+      app.audio.updateListener(app.camera);
+      app.renderer.render(app.scene, app.camera);
+      nextRender += 15;
     }
-    samples.push([fireworks.time, pool.cursor]);
-    app.audio.updateListener(app.camera);
-    app.renderer.render(app.scene, app.camera);
-  });
-  // let it run to the natural end (hard cut, fallout, onEnd -> rearm)
-  await new Promise((res) => {
-    const id = setInterval(() => { if (!show.running) { clearInterval(id); res(); } }, 200);
-    setTimeout(() => { clearInterval(id); res(); }, 360000);
-  });
+  }
+  prof.maxTrailSlots = maxTrails;
+  out.trailsBounded = maxTrails > 0 && maxTrails <= pool.trails.capacity;
   out.showEnded = show.running === false;
 
   // per-game-second spawn totals from the sampled cursor deltas
@@ -184,7 +177,7 @@ const r = await page.evaluate(async () => {
   for (let i = 1; i < samples.length; i++) {
     const d = (samples[i][1] - samples[i - 1][1] + cap) % cap;
     totalSpawn += d;
-    const s = Math.floor(samples[i - 1][0]);
+    const s = Math.floor(samples[i - 1][0] - samples[0][0]);
     spawnPerSec.set(s, (spawnPerSec.get(s) ?? 0) + d);
   }
   prof.sampledSeconds = spawnPerSec.size;
@@ -196,17 +189,17 @@ const r = await page.evaluate(async () => {
   out.stompOk = pool.stompedAlive == null ? true : pool.stompedAlive < totalSpawn * 0.02;
 
   // ---- 7) show wrapped up: detonator re-arms, then fires again ----
-  await waitGame(0.4);
+  waitGame(0.4);
   out.rearming = det.anim === 'up' || det.norm > 0;
-  await waitGame(2.0);
+  waitGame(2.0);
   out.rearmed = det.armed === true && det.norm === 1;
   det.autoPlunge();
-  await waitGame(0.8);
+  waitGame(0.8);
   out.autoPlungeFires = det.armed === false && show.running === true;
   // clean up: kill the second run
   show._ei = show.events.length;
   show.time = show.duration;
-  await waitGame(0.3);
+  waitGame(0.3);
 
   // ---- 8) waterfall pattern spawns a long-lived curtain ----
   const before = pool.cursor;
