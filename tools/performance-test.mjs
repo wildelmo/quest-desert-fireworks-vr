@@ -110,10 +110,25 @@ try {
     checks.vrLightBudget = lights() === 6;
     const shelf = scene.getObjectByName('Shelf inventory');
     checks.sharedDisplay = shelf.children.length < 22 && slots.filter((s) => s.displayed).length === 8;
+    const toy = (item) => item.root.getObjectByName('Desert Bloom • ' + item.typeName);
+    const models = slots.slice(0, 4).map(({ item }) => toy(item));
+    const batch = shelf.children.filter((part) => part.material === models[0].material);
+    const count = models.reduce((sum, model) => sum + model.geometry.index.count, 0);
+    checks.tinToys =
+      new Set(models.map((model) => model.geometry)).size === 4 &&
+      models.every(
+        (model) =>
+          model.material === models[0].material &&
+          model.geometry.attributes.finish.count === model.geometry.attributes.position.count
+      );
+    // Before a first removal Three.js uses an unbounded draw range.
+    const submitted = () => Math.min(batch[0].geometry.index.count, batch[0].geometry.drawRange.count);
+    checks.singleBatch = batch.length === 1 && submitted() === count;
     const crown = slots[2];
     const first = crown.item;
     interactions.desktop.toggleGrab({ item: first });
     checks.unbatchedOnGrab = first.root.visible && !crown.displayed && first.holder === interactions.desktop;
+    checks.singleRemoval = submitted() === count - toy(first).geometry.index.count;
     for (let i = 0; i < 84; i++) {
       const t = fireworks.time + 0.025;
       world.update(0.025, t);
@@ -122,6 +137,10 @@ try {
     }
     checks.refillBatched =
       crown.displayed && crown.item !== first && !crown.item.root.visible && first.root.visible;
+    checks.reusedModel =
+      toy(crown.item).geometry === toy(first).geometry &&
+      toy(crown.item).material === toy(first).material &&
+      submitted() === count;
     pool.update(fireworks.time, 800, 600);
     renderer.render(scene, camera);
     const held = {
@@ -129,7 +148,11 @@ try {
       triangles: renderer.info.render.triangles,
       lights: lights(),
     };
-    checks.heldBudget = held.calls <= 78 && held.triangles < 96000;
+    // Include the most detailed shell if the user switches from Crown.
+    const extra =
+      Math.max(...models.map((model) => model.geometry.index.count)) - toy(first).geometry.index.count;
+    held.maxToyTriangles = held.triangles + extra / 3;
+    checks.heldBudget = held.calls <= 78 && held.maxToyTriangles < 96000;
     renderer.xr.dispatchEvent({ type: 'sessionend' });
     checks.restoreLights = lights() === desktopLights;
     renderer.setAnimationLoop(null);

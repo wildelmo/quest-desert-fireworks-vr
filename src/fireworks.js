@@ -13,6 +13,7 @@ import { writeBurst } from './skywriting.js';
 import { updateBloom } from './bloom.js';
 import { COLLECTION } from './collection.js';
 import { wrapper } from './stand.js';
+import { tinToy } from './tin-toys.js';
 import { WIND } from './wind.js';
 
 // Colorways matched to a classic display photo: a huge amber-gold
@@ -649,7 +650,6 @@ const CHAR_MAT = new THREE.MeshStandardMaterial({ color: 0x2c241c, roughness: 0.
 // physical odds and ends every stand-bought piece carries
 
 const FOIL = new THREE.MeshStandardMaterial({ color: 0xffc354, metalness: 0.48, roughness: 0.27, emissive: 0x552606 });
-const CAPS = new Map();
 // visco fuse: green-braided cord, and the charred remnant behind the front.
 // The tip carries a faint pale emissive so an unlit fuse is findable by
 // moonlight (the glow sprite on top does the burning).
@@ -676,52 +676,9 @@ export function addRocketModel(root, typeName) {
   stick.position.y = t.stickLen / 2;
   root.add(stick);
 
-  const body = new THREE.Mesh(
-    cachedGeo('body', () => new THREE.CylinderGeometry(1, 1, 1, 16)),
-    labelMat(typeName)
-  );
-  body.scale.set(t.bodyR, t.bodyLen, t.bodyR);
-  body.position.y = t.stickLen - t.bodyLen / 2;
-  body.rotation.y = Math.PI;
-  root.add(body);
-
-  const color = COLLECTION[typeName].band;
-  if (!CAPS.has(color))
-    CAPS.set(
-      color,
-      new THREE.MeshStandardMaterial({
-        color,
-        roughness: 0.31,
-        metalness: 0.2,
-        emissive: color,
-        emissiveIntensity: 0.18,
-      })
-    );
-  const nose = new THREE.Mesh(
-    cachedGeo('nose', () => new THREE.ConeGeometry(1, 1, 32)),
-    CAPS.get(color)
-  );
-  nose.scale.set(t.bodyR * 1.31, t.bodyR * 2.1, t.bodyR * 1.31);
-  nose.position.y = t.stickLen + t.bodyR * 1.05;
-  root.add(nose);
-  // Spun gold rim, tip and embossed cuffs share a single draw.
-  const trim = new THREE.Mesh(
-    cachedGeo('trim-' + typeName, () => {
-      const r = t.bodyR;
-      const ring = (radius, y, thick) =>
-        new THREE.CylinderGeometry(radius, radius, thick, 28).translate(0, y, 0);
-      return mergeGeometries([
-        ring(1.34 * r, t.stickLen, 0.012),
-        ring(1.045 * r, t.stickLen - t.bodyLen, 0.017),
-        ring(1.035 * r, t.stickLen - 0.052 * t.bodyLen, 0.007),
-        ring(1.035 * r, t.stickLen - 0.943 * t.bodyLen, 0.007),
-        new THREE.SphereGeometry(0.011, 12, 8).translate(0, t.stickLen + 2.1 * r, 0),
-        new THREE.CylinderGeometry(0.018, 0.017, 0.137, 12).translate(0, t.stickLen - t.bodyLen - 0.105, 0),
-      ]);
-    }),
-    FOIL
-  );
-  root.add(trim);
+  const toy = tinToy(typeName, t);
+  root.add(toy);
+  return toy;
 }
 
 let itemIdCounter = 0;
@@ -757,9 +714,12 @@ export class FireworkItem {
     const seamSpin = Math.PI;
 
     if (t.kind === 'rocket') {
-      addRocketModel(root, this.typeName);
+      const toy = addRocketModel(root, this.typeName);
       this.grabY = t.stickLen - t.bodyLen / 2; // hold at the body
-      this.grabTop = t.stickLen + t.bodyR * 2.4; // grabbable anywhere on the stick
+      // Include the outer fins and Orbit's hoop in ray selection.
+      const { min, max } = toy.geometry.boundingBox;
+      this.grabTop = toy.position.y + max.y * toy.scale.y;
+      this.pickRadius = Math.max(-min.x, max.x, -min.z, max.z) * toy.scale.x + 0.006;
       this.fuseBase = new THREE.Vector3(t.bodyR + 0.006, t.stickLen - t.bodyLen, 0);
       this.fuseTip = new THREE.Vector3(t.bodyR + 0.038, t.stickLen - t.bodyLen - 0.082, 0.046);
     } else if (t.kind === 'fountain') {

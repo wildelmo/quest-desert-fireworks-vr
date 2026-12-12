@@ -772,7 +772,7 @@ export class XRHand {
       }
       if (this.ix.grab(best, this.grip, this, _v3.copy(gripPos))) {
         this.held = best;
-        if (distant && !best.orb) pickupPose(best, this.grip);
+        if (distant && !best.orb) pickupPose(best, this.grip, this.ix.camera);
         this.triggerHeld = fromTrigger;
         this.pulse(0.35, 45, 2);
       }

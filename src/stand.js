@@ -74,27 +74,7 @@ export function wrapper(type) {
       g.arc(0, 0, 39, 0, Math.PI * 2);
       g.fill();
       g.fillStyle = '#fff6d4';
-      if (type === 'rocketMed') {
-        g.beginPath();
-        g.arc(0, 0, 24, 0, Math.PI * 2);
-        g.fill();
-        g.strokeStyle = '#ffe79e';
-        g.lineWidth = 6;
-        g.beginPath();
-        g.ellipse(0, 0, 54, 10, -0.4, 0, 2 * Math.PI);
-        g.stroke();
-      } else if (type === 'rocketGrand') {
-        g.beginPath();
-        g.moveTo(-24, 17);
-        g.lineTo(-32, -19);
-        g.lineTo(-12, -6);
-        g.lineTo(0, -31);
-        g.lineTo(12, -6);
-        g.lineTo(32, -19);
-        g.lineTo(24, 17);
-        g.fill();
-        g.fillRect(-24, 21, 48, 5);
-      } else star(g, 0, 0, 36, type === 'rocketLarge' ? 8 : 5);
+      star(g, 0, 0, 36, 5);
       g.restore();
       g.fillStyle = '#fff7c9';
       lettering(g, art.name.toUpperCase(), x, 340, box ? 72 : 56, box ? 409 : 167);
@@ -152,8 +132,12 @@ export function buildStand(scene) {
     batches.get(m).push(geo.translate(x, y, z));
   }
   const box = (m, x, y, z, w, h, d) => part(m, new THREE.BoxGeometry(w, h, d), x, y, z);
-  const post = (m, x, y, z, r, h) => part(m, new THREE.CylinderGeometry(r, r, h, 16), x, y, z);
-  const bead = (m, x, y, z, r) => part(m, new THREE.SphereGeometry(r, 12, 8), x, y, z);
+  // Use the geometry budget on the pieces players can hold. The tiny
+  // screws and lamps on the stationary shelf only span a few pixels.
+  const post = (m, x, y, z, r, h) =>
+    part(m, new THREE.CylinderGeometry(r, r, h, r < 0.03 ? 9 : 16), x, y, z);
+  const bead = (m, x, y, z, r) =>
+    part(m, r <= 0.02 ? new THREE.SphereGeometry(r, 8, 5) : new THREE.SphereGeometry(r, 12, 8), x, y, z);
   for (const side of [-1, 1]) {
     for (const end of [-1, 1]) {
       const x = side * 0.89,
@@ -234,7 +218,7 @@ export function buildStand(scene) {
       signMaterial(labels, 0.75),
       0,
       y - 0.041,
-      back ? 0.096 : 0.51
+      back ? 0.116 : 0.51
     );
     panel.rotation.x = -0.42;
     panel.userData.first = anchors.length;
@@ -272,7 +256,7 @@ export function buildStand(scene) {
         ring.visible = tag.visible = on;
       };
       const depth =
-        { rocketSmall: 0.077, rocketMed: 0.14, rocketGrand: 0.335, rocketLarge: 0.24, pinwheel: 0.35 }[
+        { rocketSmall: 0.135, rocketMed: 0.244, rocketGrand: 0.508, rocketLarge: 0.375, pinwheel: 0.35 }[
           type
         ] ?? 0;
       anchor.position.set(x, y - depth, z);

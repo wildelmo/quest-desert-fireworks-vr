@@ -34,7 +34,7 @@ export function pointed(ix, caster) {
         ? 0.147
         : item.isTorch
           ? 0.078
-          : Math.max(0.075, item.type.bodyR + 0.028);
+          : item.pickRadius ?? Math.max(0.075, item.type.bodyR + 0.028);
     const d = ray.distanceSqToSegment(a, b, point, v);
     const distance = point.distanceTo(ray.origin);
     if (d > r * r || distance >= nearest || distance < 0.12) continue;
@@ -133,6 +133,7 @@ export function place(ix, holder, p, tilt = 0, yaw = 0) {
   ix.scene.attach(item.root);
   item.root.position.copy(p);
   item.root.quaternion.setFromAxisAngle(axis.set(Math.cos(yaw), 0, -Math.sin(yaw)), -tilt);
+  if (item.type.kind === 'rocket') faceBadge(item, ix.camera, p);
   item.holder = null;
   item.state = 'planted';
   item.fallVel = 0;
@@ -175,11 +176,19 @@ export function createPads(scene) {
     return mesh;
   });
 }
-export function pickupPose(item, holder) {
+// Only set the yaw when snapping to a new pose. A direct physical
+// grab keeps its original orientation, and wrist rotation stays free.
+function faceBadge(item, camera, origin) {
+  camera.getWorldPosition(v).sub(origin);
+  item.root.rotateY(Math.atan2(v.x, v.z));
+}
+
+export function pickupPose(item, holder, camera) {
   if (item.beltPts) return;
   const grip = item.type?.kind === 'rocket' ? item.type.stickLen - item.type.bodyLen - 0.1 : item.grabY;
   item.root.scale.setScalar(1);
   holder.getWorldQuaternion(item.root.quaternion).invert();
+  if (item.type?.kind === 'rocket') faceBadge(item, camera, holder.getWorldPosition(a));
   item.root.position.set(0, -grip, 0).applyQuaternion(item.root.quaternion);
 }
 export function actionFor(item) {

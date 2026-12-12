@@ -162,6 +162,12 @@ try {
     await advance(3.5);
     assert.ok(await page.evaluate(() => window.__app.world.starDrop.balls.every(b=>b.root.visible && b.state==='idle')));
   };
+  // The wider fins and Saturn hoop must leave each neighboring piece selectable.
+  for (const name of ['rocketSmall', 'rocketMed', 'rocketGrand', 'rocketLarge', 'pinwheel']) {
+    await page.mouse.move(...(await aim(name)));
+    await advance(0.1);
+    assert.equal(await page.evaluate(() => window.__app.interactions.desktop.focus?.typeName), name);
+  }
   await playBall(2);
   await playBall(1);
   for (const [i, type] of ['rocketGrand', 'rocketLarge'].entries()) {

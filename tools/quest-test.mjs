@@ -151,6 +151,13 @@ try {
     await button(right, 1, 1);
     await step();
     checks.pull = hand('right').held === item && item.root.visible && !slot.displayed;
+    const facingViewer = (item) => {
+      const eye = window.__app.camera.getWorldPosition(new THREE.Vector3());
+      const direction = eye.sub(item.root.getWorldPosition(new THREE.Vector3()));
+      direction.y = 0;
+      return item.root.getWorldDirection(new THREE.Vector3()).dot(direction.normalize()) > 0.96;
+    };
+    checks.heldBadge = facingViewer(item);
     const view = renderer.xr.getCamera().cameras[0].viewport;
     const res = window.__app.pool.uniforms.uRes.value;
     checks.eyeSize = res.x === view.z && res.y === view.w;
@@ -163,6 +170,7 @@ try {
     checks.preview = !!hand('right').landing;
     await select();
     checks.place = item.state === 'planted' && !hand('right').held;
+    checks.plantedBadge = facingViewer(item);
     await button(right, 1, 0);
     await step();
     if (checks.place) {

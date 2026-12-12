@@ -35,7 +35,7 @@ body {
 }
 /* A saved first frame covers texture loading and shader compilation. */
 body.loading {
-  background: #080c1c url(assets/textures/title.webp) center/cover no-repeat;
+  background: #080c1c url(assets/textures/title.webp?v=24) center/cover no-repeat;
 }
 body.loading canvas {
   opacity: 0;

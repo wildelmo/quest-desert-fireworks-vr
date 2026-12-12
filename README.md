@@ -50,7 +50,11 @@ drawing. Try recording a loop, then layer a second shape over the first in anoth
 
 ## The Desert Bloom stand
 
-![A multicolor fountain in front of the stand, with Star Drop beside the exit flag](docs/stand.jpg)
+![Four tin toy rockets and a pinwheel above the Desert Bloom counter](docs/stand.jpg)
+
+The back row takes its shapes from 1950s tin toys. Look for Comet’s chrome speed
+lines, Orbit’s tilted ring, Crown’s gold fan and Nova’s marquee bulbs. On Quest,
+turn one over to find its name on the back. [See the four up close](docs/tin-toys.jpg).
 
 Each piece returns to its own spot. The color and emblem on a rocket identify the effect.
 The show and quick-launch mode still use the full library of patterns.
@@ -237,10 +241,12 @@ To audition any recipe without a headset: `node tools/render-sounds.mjs out whoo
   campfire embers, dust motes, swaying scrub, even the gusting of the audio wind
   bed — and the sand remembers the night: scorch rings under pads and spent shells,
   embers that fall all the way back, charred husks and sticks, red paper litter.
-- The stand batches its timber, fittings and resting fireworks by material. Nine shared printed designs
-  cover every restock. Controller and desktop targeting use the same world-space
-  selection areas for the pieces and the shelf labels. The exit flag uses a
-  deforming mesh for both rendering and hit testing.
+- The stand batches its timber, fittings and resting fireworks by material.
+  The four rocket bodies in `src/tin-toys.js` share one texture atlas and one
+  draw call on the shelf. Restocking reuses the models and their enamel finish.
+  Controller and desktop targeting use the same world-space selection areas
+  for the pieces and the shelf labels. The exit flag uses a deforming mesh
+  for both rendering and hit testing.
 - `tools/screenshot.mjs` is a headless QA harness (Playwright + SwiftShader) that loads
   the demo, verifies zero console errors, and captures screenshots.
 
