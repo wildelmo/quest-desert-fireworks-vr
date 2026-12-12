@@ -164,6 +164,7 @@ function resetView() {
 }
 function attractStart() {
   if (!attract.enabled) return;
+  for (const ball of world.starDrop.balls) world.starDrop.reset(ball);
   stage.leave();
   overlay.classList.remove('hidden');
   overlay.inert = false;

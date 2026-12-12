@@ -7,6 +7,7 @@
     "test": "node --test tools/audio-budget.test.mjs tools/frame-metrics.test.mjs tools/conductor.test.mjs tools/teleport.test.mjs tools/xr-performance.test.mjs",
     "test:quest": "node tools/quest-test.mjs",
     "test:stage": "node tools/stage-test.mjs",
+    "test:show": "node tools/show-test.mjs",
     "test:effects": "node tools/effects-test.mjs",
     "test:performance": "node tools/performance-test.mjs",
     "test:audio:browser": "node tools/audio-browser-test.mjs",

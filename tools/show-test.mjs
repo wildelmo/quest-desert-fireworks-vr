@@ -5,14 +5,16 @@
 //   - particle budget (real full-show run under a fast-forward loop,
 //     sampling pool cursor deltas per game-second; stomp tracking if the
 //     pool supports it)
-import { launchTestBrowser } from './test-browser.mjs';
+import { launchTestBrowser, serveTestSite } from './test-browser.mjs';
 
+const site = await serveTestSite(3188);
+process.once('exit', site.close);
 const browser = await launchTestBrowser();
 const page = await browser.newPage({ viewport: { width: 480, height: 320 } });
 const errs = [];
 page.on('pageerror', (e) => errs.push(e.message));
 page.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
-await page.goto((process.env.TEST_URL || 'http://localhost:8080') + '/?autostart=desktop', { waitUntil: 'load' });
+await page.goto(site.base + '/?autostart=desktop', { waitUntil: 'load' });
 await page.waitForTimeout(2500);
 page.setDefaultTimeout(480000);
 
@@ -73,6 +75,17 @@ const r = await page.evaluate(async () => {
   prof.launchTotal = cues.length;
   out.volleyProgram = cues.length >= 550 && cues.length <= 1100;
 
+  // Judge overlapping visible breaks, excluding silent fans, mines and
+  // salute flashes. Check the interlude and the closing wave separately.
+  const shells = cues.filter(c => c.kind === 'shell' && c.o.burst !== false && c.pattern !== 'salute');
+  const colors = (a, b) => new Set(shells.filter(c => rel(c) >= a && rel(c) < b).map(c => c.o.palette.a));
+  const mixed = shells.filter((c, i) => shells.slice(i+1, i+6).some(other =>
+    Math.abs(other.tBurst - c.tBurst) < 0.45 && other.pattern !== c.pattern && other.o.palette.a !== c.o.palette.a));
+  prof.interleaved = mixed.length;
+  out.contrastingBreaks = mixed.length > 110;
+  out.coloredInterlude = colors(70,90).size >= 5 && shells.some(c => c.pattern === 'prism' && c.size > 1.5);
+  out.noGoldRun = [[108,116], [116,126], [132,138], [138,144]].every(([a,b]) => colors(a,b).size >= 4);
+  out.coloredFinish = colors(144,148).size === 3;
   // launch-rate profile: brief targets per scene
   prof.opening = inWin(0, 15).length;
   out.openingStatement = prof.opening >= 55 && prof.opening <= 115; // 3 all-pad salvos + herd

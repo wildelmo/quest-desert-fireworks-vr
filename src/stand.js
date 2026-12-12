@@ -4,7 +4,7 @@ import { mulberry32 } from './utils.js';
 import { terrainHeight } from './terrain.js';
 import { COLLECTION } from './collection.js';
 
-function print(width, height, draw) {
+export function print(width, height, draw) {
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -14,7 +14,7 @@ function print(width, height, draw) {
   tex.anisotropy = 4;
   return tex;
 }
-function star(g, x, y, r, n = 5, inner = 0.44) {
+export function star(g, x, y, r, n = 5, inner = 0.44) {
   g.beginPath();
   for (let j = 0; j < n * 2; j++) {
     const a = (j * Math.PI) / n - Math.PI / 2,
@@ -24,7 +24,7 @@ function star(g, x, y, r, n = 5, inner = 0.44) {
   g.closePath();
   g.fill();
 }
-function lettering(g, str, x, y, h, w) {
+export function lettering(g, str, x, y, h, w) {
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.font = '900 ' + h + 'px sans-serif';

@@ -1,12 +1,7 @@
-// The detonator finale, re-choreographed to Victoria Harbour scale: a
-// ~150-second six-scene program fired as VOLLEYS, never polite singles.
-// Plunging the TNT box sends a spark racing down the wire to a battery of
-// nine mortar pads in the dunes plus a nearer five-pad "pontoon" row for
-// mines and fan work. The grammar is the real thing's: all-pad hits,
-// galloping ripple chases, woven fan crisscrosses, three altitude bands
-// stacked at the peaks, one hushed lyrical scene with a lone giant shell
-// and the niagara waterfall curtains, a silence-then-GOLD-WALL payoff, and
-// a three-stage salute-capped finale that cuts hard to black.
+// A 150-second lake show. Color and shape are scored per pad, so a
+// synchronized front can have a different voice on its wings and center.
+// The running spark, three heights, quiet interlude and hard stop give the
+// audience a few seconds to reset before the closing barrage.
 //
 // Build discipline: every launched effect registers a cue first, so the
 // builder can count launch events per second and run the deterministic
@@ -18,9 +13,19 @@ import * as THREE from 'three';
 import { randRange, randPick, clamp } from './utils.js';
 import { PALETTES } from './fireworks.js';
 
-const WATERFALL_PALETTE = { name: 'molten silver', a: 0xfff3d8, b: 0xffd489 };
+// Pairs are chosen in display space. Keep the second color saturated:
+// a white accent in every overlapping shell turns the middle grey.
+const REEF = { name: 'reef', a: 0x04efc3, b: 0x0785ff };
+const IRIS = { name: 'iris', a: 0x8243ff, b: 0xff30c6 };
+const ROSE = { name: 'rose', a: 0xff154f, b: 0xff6e35 };
+const SKY = { name: 'sapphire', a: 0x2162ff, b: 0x43dcff };
+const JADE = { name: 'jade', a: 0x34ec59, b: 0x00edc5 };
+const PINK = { name: 'hibiscus', a: 0xff268f, b: 0xa135ff };
 const GOLD = { name: 'pure gold', a: 0xffc04d, b: 0xfff2bb };
 const PAL = (name) => PALETTES.find((p) => p.name === name) ?? randPick(PALETTES);
+// Resolve each voice before budgeting, including its real report cost.
+// Short scores repeat across a longer line of pads.
+const part = (value, index) => Array.isArray(value) ? value[index % value.length] : value;
 const _sparkPos = new THREE.Vector3();
 const _padFlash = new THREE.Vector3();
 
@@ -141,7 +146,7 @@ export class FinaleShow {
         }
         fw.burst(p, {
           pattern, size, palette, sound: o.sound ?? null,
-          pistil: o.pistil, drift: v?.clone().multiplyScalar(0.5),
+          pistil: o.pistil, palette2: { a: palette.b }, drift: v?.clone().multiplyScalar(0.5),
         });
       },
     });
@@ -178,7 +183,9 @@ export class FinaleShow {
 
   // ---- cue layer: every launch is registered before it is scheduled -----
 
-  _cue(t, pad, pattern, size, o = {}) {
+  _cue(t, pad, pattern, size, o = {}, index = 0) {
+    pattern = part(pattern, index);
+    if (Array.isArray(o.palette)) o = { ...o, palette: part(o.palette, index) };
     const c = {
       t, pad, pattern, size, o,
       kind: o.kind ?? 'shell',
@@ -211,7 +218,7 @@ export class FinaleShow {
           : (size > 0.75 ? 'big' : size > 0.45 ? 'med' : 'small'),
         speed,
         flightT: flightT + randRange(-0.03, 0.03),
-      });
+      }, k);
     });
     return padIdxs.length;
   }
@@ -238,7 +245,7 @@ export class FinaleShow {
         sound: o.sound ?? 'small',
         speed,
         flightT: flightT + randRange(-0.45, 0.45) * Math.min(gap, 0.07),
-      });
+      }, k);
     });
     return order.length;
   }
@@ -260,7 +267,7 @@ export class FinaleShow {
         speed: o.speed ?? randRange(27, 34),
         flightT: o.flightT ?? randRange(1.35, 1.75),
         comet: o.comet ?? 1.0,
-      });
+      }, k);
     }
     return n;
   }
@@ -271,7 +278,7 @@ export class FinaleShow {
     padIdxs.forEach((p, k) => {
       this._cue(t + k * 0.05 * randRange(0.6, 1.4), p, 'mine', (o.size ?? 1.0) * randRange(0.85, 1.1), {
         ...o, kind: 'mine', lift: k < lifts, sound: null, flightT: 0.9,
-      });
+      }, k);
     });
     return padIdxs.length;
   }
@@ -281,13 +288,12 @@ export class FinaleShow {
    * timed to break simultaneously, high and wide, so their trails hang as
    * one curtain, with the positional molten-sizzle loop riding the sheet.
    */
-  _curtainCue(t, padIndices, size, height) {
+  _curtainCue(t, padIndices, size, height, colors) {
     const flightT = 2.6;
     const speed = height / 1.55; // rough inverse of the drag/gravity arc at t=2.6
     padIndices.forEach((p, k) => {
-      // anchor: the CEO's moment keeps its hush intact — demotion hands off
       this._cue(t + k * 0.02, p, 'waterfall', size, {
-        palette: WATERFALL_PALETTE, sound: 'small', anchor: true, lift: k < 2,
+        palette: colors[k], sound: 'small', anchor: true, lift: k < 2,
         speed, flightT, spread: 0.03,
       });
     });
@@ -306,68 +312,48 @@ export class FinaleShow {
     });
   }
 
-  /**
-   * THE SUPER WALL (handover 2017): after the silence, every pad fires
-   * inside ~150 ms and keeps firing for ~12 s — mines instant at ground,
-   * low peonies and spiders as the body, woven fans underneath, brocade
-   * crowns staggered on top. Sky reads solid gold, no black gaps.
-   *
-   * Budget arithmetic (per second, steady state, measured against the
-   * real engine): ~4 small peony (0.42 ≈ 2.6k) + 2 spider (0.8 ≈ 1k) +
-   * 10 fan comets (~60 ea ≈ 0.6k) + 1 mine (~0.5k) + 0.67 brocade anchor
-   * (0.6 ≈ 4.6k → 3k/s) ≈ 16k spawned/s; average lives 2.6-5 s → ~50k
-   * concurrent. Inside the 96k ring with the finale crowns still to come.
-   */
+  // Closing wave. Two different fans go up below each traveling trio.
+  // Change the leading color every four beats so the waves overlap.
   _wall(t0) {
-    let n = 0;
-    // the instant: five ground mines + a rolling fireball right off the
-    // silence, then nine low breaks landing as one sheet 1.4 s later
-    n += this._mineFront(t0 + 0.06, LOW, { palette: GOLD, size: 1.05, lifts: 3 });
-    this._cue(t0 + 0.2, 11, 'lampare', 1.0, {
+    const lines = [[SKY, ROSE, IRIS], [JADE, PINK, REEF], [IRIS, GOLD, SKY], [ROSE, REEF, PINK]];
+    const shapes = [
+      ['peony', 'spider', 'crackle'],
+      ['ring', 'peony', 'strobe'],
+      ['horsetail', 'crackle', 'spider'],
+      ['spider', 'saturn', 'peony'],
+    ];
+    this._mineFront(t0 + 0.06, LOW, { palette: [ROSE, IRIS, SKY, IRIS, ROSE], size: 1.05, lifts: 3 });
+    this._cue(t0 + 0.2, 11, 'lampare', 1, {
       palette: GOLD, sound: 'big', anchor: true, lift: true, speed: 24, flightT: 1.25,
-    }); n++;
-    n += this._salvo(t0 + 0.1, EVENS, 'peony', 0.62, { palette: GOLD, sound: 'med', layer: 'low' });
-    n += this._salvo(t0 + 0.16, ODDS, 'spider', 0.95, { palette: GOLD, sound: 'med', layer: 'low' });
-    // then the sustained roar: three layers cycling for twelve seconds
+    });
+    this._salvo(t0 + 0.1, EVENS, ['peony', 'ring'], 0.62, {
+      palette: [SKY, REEF, PINK, REEF, SKY], sound: 'med', layer: 'low',
+    });
+    this._salvo(t0 + 0.16, ODDS, 'spider', 0.95, { palette: [IRIS, ROSE, ROSE, IRIS], sound: 'med', layer: 'low' });
     const end = t0 + 12.2;
-    let t = t0 + 0.9;
     let beat = 0;
-    while (t < end) {
-      // mid band: rotating trio volleys, spiders every third beat (cheap
-      // and huge — they do the "no black gaps" work). Stride 4 is coprime
-      // with 9, so consecutive beats walk the trio across every pad in the
-      // arc — a stride of 3 would nail the same three pads all twelve
-      // seconds and leave dark lanes through the wall.
+    for (let t = t0 + 0.9; t < end; t += randRange(0.46, 0.55), beat++) {
       const base = (beat * 4) % 9;
       const trio = [base, (base + 3) % 9, (base + 6) % 9];
-      const spider = beat % 3 === 2;
-      n += this._volley(t, trio, spider ? 'spider' : beat % 2 ? 'crackle' : 'peony', spider ? 0.9 : 0.55, {
-        palette: GOLD, sound: 'med', layer: beat % 2 ? 'mid' : 'low', lifts: 1,
-      }, 0.05);
-      // low band: woven fans off both wings, alternating lean; mines on
-      // the off-beats
+      const palette = lines[Math.floor(beat / 4) % lines.length];
+      this._volley(t, trio, shapes[beat % 4], 0.61, {
+        palette, sound: 'med', layer: beat % 2 ? 'mid' : 'low', lifts: 1,
+      }, 0.055);
       if (beat % 2 === 0) {
-        const wing = ((beat / 2) | 0) % 5;
-        n += this._fan(t + 0.22, 9 + wing, 5, 48, wing % 2 ? 15 : -15, { palette: GOLD });
-        n += this._fan(t + 0.30, 9 + ((wing + 2) % 5), 5, 48, wing % 2 ? -15 : 15, { palette: GOLD });
+        const wing = (beat / 2) % 5;
+        this._fan(t + 0.22, 9 + wing, 5, 48, wing % 2 ? 15 : -15, { palette: palette[0] });
+        this._fan(t + 0.30, 9 + ((wing + 2) % 5), 5, 48, wing % 2 ? -15 : 15, { palette: palette[1] });
       } else {
-        n += this._mineFront(t + 0.25, [9 + (beat % 5)], { palette: GOLD, size: 0.9, lifts: 1 });
+        this._mineFront(t + 0.25, [9 + (beat % 5)], { palette: palette[2], size: 0.9, lifts: 1 });
       }
-      // high band: one brocade crown every third beat, walking the arc —
-      // the sparse anchors the budget allows (brocade 0.6 ≈ 4.6k living
-      // ~5 s → ~3 alive ≈ 15k standing overhead; a chrys here would cost
-      // 8k each and double that). No anchors in the last two seconds, so
-      // the terminal kamuro's break second isn't shared with a wall crown.
       if (beat % 3 === 0 && t < end - 2.2) {
-        this._cue(t + 0.1, [2, 6, 4, 0, 8][((beat / 3) | 0) % 5], 'brocade', 0.6, {
-          palette: GOLD, sound: 'big', anchor: true, lift: true,
+        const i = beat / 3;
+        this._cue(t + 0.1, part([2, 6, 4, 0, 8], i), part(['brocade', 'willow', 'ghost'], i), 0.76, {
+          palette: part([GOLD, IRIS, REEF, ROSE, JADE], i), sound: 'big', anchor: true, lift: true,
           speed: randRange(58, 64), flightT: randRange(3.2, 3.5),
-        }); n++;
+        });
       }
-      beat++;
-      t += randRange(0.46, 0.55);
     }
-    return n;
   }
 
   // ---- build-time sound budget ------------------------------------------
@@ -469,36 +455,27 @@ export class FinaleShow {
     this._mineFront(1.94, LOW, {palette:ice, size:0.6});
 
     // ================= SCENE 1 — "GOLDEN HERD" (0-15) =================
-    // HK CNY 2026 opening: full width and full altitude inside the first
-    // seconds — three all-pad hits at t=0/4/8 with the galloping-horse
-    // horsetail ripples (80 ms offsets) charging between them, each pass
-    // a size louder. Crimson and gold trade the sky, and hit 2 is a cold
-    // teal-ember splash so the first fifteen seconds read red+gold+accent
-    // rather than a red block (the ghost hit at t=8 relights to a random
-    // palette mid-air — free variety the engine hands us).
+    // Mirrored ends around a warm core. Reverse the running colors
+    // across the lake on the return pass.
     const CRIMSON = PAL('crimson gold');
     {
-      // hit 1: nine mid-band crimson peonies inside 100 ms under one grand
-      // gold dahlia. ~9 × 2.8k stars in the break second — the largest
-      // single spend outside the finale, on purpose: HK opens at FULL
-      // power. (Dahlia, not kamuro, for the crown: a kamuro's 7 s hang
-      // would still be alive when hit 3 lands and tip the 96k ring.)
-      this._salvo(T(0), ALL9, 'peony', 0.62, { palette: CRIMSON, layer: 'mid', sound: 'med' });
+      // Rose peonies and cool rings frame the gold dahlia.
+      this._salvo(T(0), ALL9, ['peony', 'ring'], 0.62, { palette: [REEF, IRIS, ROSE, SKY, CRIMSON, SKY, ROSE, IRIS, REEF], layer: 'mid', sound: 'med' });
       this._cue(T(0.08), 4, 'dahlia', 1.35, {
         palette: GOLD, sound: 'big', anchor: true, engine: true, tail: 'glitter',
         speed: 62, flightT: 3.4,
       });
-      // herd pass 1: gold horsetails L→R (cheap shells, ~0.9k each)
-      this._chase(T(1.7), 0.08, L2R, 'horsetail', 0.42, { palette: GOLD, sound: 'small' });
-      // hit 2: the cold answer — teal stars over ember tips — and the
+      // herd pass 1: alternating horsetails L→R (cheap shells, ~0.9k each)
+      this._chase(T(1.7), 0.08, L2R, 'horsetail', 0.42, { palette: [GOLD, PINK, IRIS], sound: 'small' });
+      // hit 2: the cold answer — green sparks against blue rings — and the
       // pontoon row wakes up underneath in gold
-      this._salvo(T(4), ALL9, 'crackle', 0.68, { palette: PAL('teal ember'), layer: 'mid', sound: 'med' });
+      this._salvo(T(4), ALL9, ['crackle', 'saturn'], 0.68, { palette: [JADE, SKY, REEF, ROSE], layer: 'mid', sound: 'med' });
       this._mineFront(T(4.12), LOW, { palette: GOLD, size: 0.9 });
       // herd pass 2: back R→L, a size up
-      this._chase(T(5.7), 0.08, R2L, 'horsetail', 0.48, { palette: GOLD, sound: 'small' });
-      // hit 3: the full stack — mid crimson, low fans weaving, a dahlia
+      this._chase(T(5.7), 0.08, R2L, 'horsetail', 0.48, { palette: [SKY, REEF, GOLD], sound: 'small' });
+      // hit 3: the full stack — color relays, low fans weaving, a dahlia
       // and a giant spider on the shoulders (the spider is huge but ~1k)
-      this._salvo(T(8), ALL9, 'ghost', 0.75, { palette: CRIMSON, layer: 'mid', sound: 'med' });
+      this._salvo(T(8), ALL9, ['ghost', 'peony'], 0.75, { palette: [CRIMSON, REEF, IRIS, PINK], layer: 'mid', sound: 'med' });
       this._fan(T(8.15), 10, 5, 52, -15, { palette: GOLD });
       this._fan(T(8.22), 12, 5, 52, 15, { palette: GOLD });
       this._cue(T(8.45), 2, 'dahlia', 1.2, {
@@ -508,7 +485,7 @@ export class FinaleShow {
         palette: GOLD, sound: 'big', anchor: true, engine: true, speed: 60, flightT: 3.3,
       });
       // herd pass 3: outside-in pincer, the loudest
-      this._chase(T(9.8), 0.07, OUTSIDE_IN, 'horsetail', 0.55, { palette: GOLD, sound: 'med' });
+      this._chase(T(9.8), 0.07, OUTSIDE_IN, 'horsetail', 0.55, { palette: [REEF, REEF, ROSE, ROSE], sound: 'med' });
       // close the statement: a crossette pair and one spider stretched
       // across the whole arc (few stars, huge streaks — basically free)
       this._volley(T(12.4), [3, 5], 'crossette', 1.0, { palette: CRIMSON, sound: 'med' }, 0.25);
@@ -564,9 +541,9 @@ export class FinaleShow {
         // tight hit, a normal cluster or a lazy smear — never one width
         const stag = statement ? 0.07 : sprint ? 0.03 : [0.014, 0.05, 0.12][k % 3];
         this._volley(bar, group,
-          fam === 1 ? 'ghost' : fam === 2 ? 'crossette' : fam === 3 ? 'serpents' : fam === 4 ? 'dragoneggs' : 'peony',
+          [part(['peony', 'ghost', 'crossette', 'serpents', 'dragoneggs'], fam), part(['ring','willow','peony','ghost','saturn'], fam)],
           statement && !sprint ? randRange(0.62, 0.72) : randRange(0.42, 0.52), {
-            palette: pal, layer: statement ? 'mid' : k % 3 === 2 ? 'low' : 'mid',
+            palette: [pal, part([REEF, PINK, SKY, JADE], k), pal, part([IRIS, ROSE, REEF, PINK], k), pal], layer: statement ? 'mid' : k % 3 === 2 ? 'low' : 'mid',
             sound: statement && !sprint ? 'med' : 'small',
             pistil: fam === 0 ? { color: pal.b, ratio: 0.38 } : undefined,
           }, stag);
@@ -608,8 +585,8 @@ export class FinaleShow {
         palette: SCARLET, sound: 'big', anchor: true, engine: true, tail: 'glitter', speed: 62, flightT: 3.4,
       });
       // two all-pad hits keep the scene honest
-      this._salvo(T(22.8), ALL9, 'ring', 0.6, { palette: CRIMSON, layer: 'mid', sound: 'med' });
-      this._salvo(T(37.4), ALL9, 'ghost', 0.62, { palette: SCARLET, layer: 'mid', sound: 'med' });
+      this._salvo(T(22.8), ALL9, ['ring', 'willow'], 0.6, { palette: [SKY, ROSE, IRIS, REEF], layer: 'mid', sound: 'med' });
+      this._salvo(T(37.4), ALL9, ['ghost', 'ring'], 0.62, { palette: [SCARLET, JADE, IRIS, SKY], layer: 'mid', sound: 'med' });
       // one rolling fireball low over the dunes to close the tide
       this._cue(T(40.9), 11, 'lampare', 1.0, {
         palette: CRIMSON, sound: 'big', anchor: true, lift: true, speed: 24, flightT: 1.3,
@@ -629,18 +606,17 @@ export class FinaleShow {
       const BLUEGOLD = PAL('blue gold');
       // palette pivot: a ghost-shell chase — the whole line changes color
       // in mid-air, announcing the new scene's family
-      this._chase(T(45.2), 0.11, L2R, 'ghost', 0.55, { palette: VIOLET, sound: 'small' });
+      this._chase(T(45.2), 0.11, L2R, 'ghost', 0.55, { palette: [VIOLET, REEF, PINK], sound: 'small' });
       // smiley trio beaming at camp
-      this._volley(T(48.6), [2, 4, 6], 'smiley', 1.8, { palette: VIOLET, sound: 'med', lifts: 3 }, 0.12);
+      this._volley(T(48.6), [2, 4, 6], 'smiley', 1.8, { palette: [REEF, GOLD, PINK], sound: 'med', lifts: 3 }, 0.12);
       this._mineFront(T(50.4), [11], { palette: VIOLET, size: 0.7, lifts: 1 });
       // hydrangea I: pistil rings in changing colors (NatDay 2023 scene 5)
-      // — barium emerald's debut, a color the show never wore before
       this._volley(T(51.5), EVENS, 'ring', 0.95, {
-        palette: PAL('barium emerald'), sound: 'small', pistil: { ratio: 0.4 },
+        palette: [JADE, IRIS, SKY, IRIS, JADE], sound: 'small', pistil: { ratio: 0.4 },
       }, 0.08);
       // twin hearts toward camp, then a smaller echo pair
       this._volley(T(54.8), [3, 5], 'heart', 1.85, { palette: PAL('scarlet pink'), sound: 'med', lifts: 2 }, 0.1);
-      this._volley(T(56.4), [2, 6], 'heart', 1.35, { palette: PAL('scarlet pink'), sound: 'small', lifts: 1 }, 0.1);
+      this._volley(T(56.4), [2, 6], 'heart', 1.35, { palette: [IRIS, PINK], sound: 'small', lifts: 1 }, 0.1);
       this._volley(T(57.7), [0, 8], 'peony', 0.45, { palette: PAL('copper blue'), sound: 'small' }, 0.15);
       // silver corkscrews and butterflies — the silent novelties (the
       // butterflies in teal-over-ember, not more violet)
@@ -650,13 +626,13 @@ export class FinaleShow {
       this._volley(T(60.9), [1, 7], 'serpents', 0.9, {
         palette: PAL('barium emerald'), sound: 'small', speed: 46, flightT: 2.2,
       }, 0.2);
-      // red five-pointed stars: the strongly SHAPED statement, full width
-      this._volley(T(61.7), [2, 4, 6], 'star5', 1.75, { palette: PAL('strontium red'), sound: 'med', lifts: 3 }, 0.12);
+      // five-pointed stars across the full width
+      this._volley(T(61.7), [2, 4, 6], 'star5', 1.75, { palette: [ROSE, SKY, GOLD], sound: 'med', lifts: 3 }, 0.12);
       // a fish shell swims across the gap
       this._cue(T(63.2), 3, 'fish', 1.0, { palette: TEAL, sound: null, speed: 46, flightT: 2.4, lift: true });
       // hydrangea II + a saturn pair in blue-gold
       this._volley(T(64.2), ODDS, 'ring', 0.9, {
-        palette: BLUEGOLD, sound: 'small', pistil: { ratio: 0.4 },
+        palette: [PINK, REEF, REEF, PINK], sound: 'small', pistil: { ratio: 0.4 },
       }, 0.08);
       this._volley(T(65.6), [2, 6], 'saturn', 1.1, { palette: BLUEGOLD, sound: 'med' }, 0.3);
       this._mineFront(T(66.4), [9, 13], { palette: BLUEGOLD, size: 0.7, lifts: 1 });
@@ -669,39 +645,29 @@ export class FinaleShow {
     }
 
     // ================= SCENE 4 — "DESERT SEA" (70-90) =================
-    // The lyrical scene, quiet but never empty: parachute flares hanging
-    // over a shimmering mine-front, a strobewillow sea, then the Nagaoka
-    // moment — ONE sanshakudama-class gold kamuro, high and alone — and
-    // the niagara waterfall curtains pouring down the sky. Gold and
-    // silver only. This hush is what makes the finale land.
+    // Two cool curtains cross behind a single huge segmented flower.
+    // Echo its petals with two quieter orbit pairs at the waterline.
     {
-      const SILVER = PAL('silver');
-      // three parachute flares drift for the whole scene
-      this._cue(T(70.3), 4, 'flare', 1.0, { palette: SILVER, sound: null, speed: 60, flightT: 3.3, lift: true });
-      this._mineFront(T(71.6), LOW, { palette: GOLD, size: 0.75, lifts: 1 });
-      // the sea: asynchronous blinking curtains, silver on black
-      this._volley(T(72.9), [3, 5], 'strobewillow', 1.0, { palette: SILVER, sound: 'small', lifts: 2 }, 0.4);
-      // THE BIG ONE: gold kamuro at 2.4, max altitude, nothing else in the
-      // sky for four seconds either side (~17k stars, 8 s hang — the one
-      // place the budget spends like this, because the sky is otherwise dark)
-      this._cue(T(76.5), 4, 'kamuro', 2.4, {
-        palette: GOLD, sound: 'big', anchor: true, engine: true, tail: 'glitter',
-        speed: 66, flightT: 3.7,
+      this._cue(T(70.3), 4, 'flare', 1, { palette: REEF, sound: null, speed: 60, flightT: 3.3, lift: true });
+      this._mineFront(T(71.6), LOW, { palette: [IRIS, SKY, PINK, SKY, IRIS], size: 0.75, lifts: 1 });
+      this._volley(T(72.9), [2, 6], ['strobewillow', 'willow'], 1.06, {
+        palette: [REEF, IRIS], sound: 'small', lifts: 2,
+      }, 0.42);
+      this._cue(T(76.5), 4, 'prism', 1.9, {
+        palette: PINK, sound: 'big', anchor: true, engine: true, tail: 'glitter', speed: 66, flightT: 3.7,
       });
-      // THE WATERFALL — twin curtains, the CEO's moment, kept and fed.
-      // (Curtain 1 is ~30k stars living 7+ s; curtain 2 rides in smaller
-      // so the pair never stacks the ring while the kamuro still hangs.)
-      this._curtainCue(T(81.5), [0, 2, 4, 6, 8], 1.25, 58);
-      this._curtainCue(T(85.2), [1, 3, 5, 7], 0.8, 46);
-      this._cue(T(86.0), 4, 'strobewillow', 0.7, { palette: SILVER, sound: null, speed: 42, flightT: 2.3 });
-      // lone horsetails keep the sheet fed as it thins — small on purpose:
-      // their 6 s stars share ring time with scene 5's first chases
-      this._cue(T(87.5), 2, 'waterfall', 0.55, {
-        palette: WATERFALL_PALETTE, sound: 'small', anchor: true, speed: 36, flightT: 2.3, spread: 0.04, lift: true,
-      });
-      this._cue(T(88.4), 6, 'waterfall', 0.55, {
-        palette: WATERFALL_PALETTE, sound: 'small', anchor: true, speed: 36, flightT: 2.3, spread: 0.04, lift: true,
-      });
+      this._volley(T(79.8), [0, 8], 'saturn', 0.78, {
+        palette: [SKY, ROSE], layer: 'low', sound: 'small', lifts: 1,
+      }, 0.28);
+      this._curtainCue(T(81.5), EVENS, 1.15, 58, [IRIS, SKY, REEF, SKY, IRIS]);
+      this._volley(T(83.4), [3, 5], ['ring', 'ghost'], 0.9, {
+        palette: [GOLD, PINK], layer: 'mid', sound: 'small', lifts: 1,
+      }, 0.35);
+      this._curtainCue(T(85.2), ODDS, 0.84, 46, [PINK, ROSE, ROSE, PINK]);
+      this._cue(T(86.0), 4, 'strobewillow', 0.8, { palette: REEF, sound: null, speed: 42, flightT: 2.3 });
+      this._volley(T(87.5), [2, 6], ['waterfall', 'willow'], 0.75, {
+        palette: [REEF, SKY], sound: 'small', lifts: 1, speed: 36, flightT: 2.3, spread: 0.04,
+      }, 0.75);
     }
 
     // ================ SCENE 5 — "THE GATHERING" (90-120) ================
@@ -709,55 +675,47 @@ export class FinaleShow {
     // altitude layers stacking one by one, novelty textures (bees, fish,
     // dragon eggs, thousand-bloom) threaded through, and a closing
     // accelerando that halves the volley interval until it's continuous.
-    // The gathering gathers COLORS too: teal, violet, copper blue, teal
-    // ember and a crimson callback to the opening all pass back through
-    // before the palette narrows to gold and white at ~108 — the narrowing
-    // is the crescendo, so gold has to be arrived at, not squatted on.
     {
-      const BROC = PAL('golden brocade');
       // pass 1 waits for curtain 1's 7-second stars to die (~92) — peony,
       // not brocade, and light: the ring cursor laps every ~96k spawns,
       // so heavy fire here would wrap onto the curtain while it still hangs
-      this._chase(T(92.2), 0.12, L2R, 'crackle', 0.55, { palette: BROC, sound: 'small' });
-      this._chase(T(94.4), 0.10, R2L, 'peony', 0.58, { palette: PAL('oasis teal'), sound: 'small' });
+      this._chase(T(92.2), 0.12, L2R, ['crackle', 'ring'], 0.55, { palette: [ROSE, IRIS, GOLD], sound: 'small' });
+      this._chase(T(94.4), 0.10, R2L, ['peony', 'strobe'], 0.58, { palette: [REEF, JADE, SKY], sound: 'small' });
       this._cue(T(95.2), 3, 'bees', 1.0, { palette: GOLD, sound: null, speed: 42, flightT: 2.3, lift: true });
       this._cue(T(95.9), 5, 'fish', 1.0, { palette: PAL('copper blue'), sound: null, speed: 44, flightT: 2.4 });
-      this._chase(T(96.7), 0.09, OUTSIDE_IN, 'ghost', 0.62, { palette: PAL('royal violet'), sound: 'small' });
+      this._chase(T(96.7), 0.09, OUTSIDE_IN, 'ghost', 0.62, { palette: [IRIS, REEF, PINK, SKY], sound: 'small' });
       // second layer joins: fans weaving under the chases
       this._fan(T(96.9), 10, 5, 48, -14, { palette: GOLD });
       this._fan(T(97.0), 12, 5, 48, 14, { palette: GOLD });
       // all-pad hit + mines — the opening's crimson comes back for one bar
-      this._salvo(T(99.4), ALL9, 'peony', 0.65, { palette: CRIMSON, layer: 'mid', sound: 'med' });
+      this._salvo(T(99.4), ALL9, ['peony', 'saturn'], 0.65, { palette: [CRIMSON, REEF, ROSE, SKY], layer: 'mid', sound: 'med' });
       this._mineFront(T(99.5), [10, 12], { palette: GOLD, size: 0.9, lifts: 1 });
-      // spiders: gold lightning across the whole arc, almost free
-      this._chase(T(100.9), 0.08, L2R, 'spider', 0.8, { palette: GOLD, sound: 'small' });
+      // Wide spiders crossed with tilted rings.
+      this._chase(T(100.9), 0.08, L2R, ['spider', 'ring'], 0.8, { palette: [GOLD, IRIS, REEF, PINK], sound: 'small' });
       // dragon eggs crackle texture, teal over ember
       this._cue(T(102.5), 2, 'dragoneggs', 1.0, { palette: PAL('teal ember'), sound: null, speed: 44, flightT: 2.3, lift: true });
       this._cue(T(103.2), 6, 'dragoneggs', 1.0, { palette: PAL('teal ember'), sound: null, speed: 44, flightT: 2.3 });
-      // blue-gold crossettes: the hinge — blue streaks breaking to gold,
-      // the literal handover into the all-gold run. Five shells, not nine,
-      // on a wider gap: every crossette star re-breaks into a beaded peony
-      // (~376 spawns per split x 11 splits per shell), so a nine-shell
-      // 75 ms chase piles ~37k spawns into one second and laps the ring —
-      // the body's worst spike. Half the shells, double the read time.
-      this._chase(T(104.0), 0.14, [8, 6, 4, 2, 0], 'crossette', 0.62, { palette: PAL('blue gold'), sound: 'small' });
+      // Leave more room around re-breaking crossettes.
+      this._chase(T(104), 0.14, [8, 6, 4, 2, 0], ['crossette', 'willow'], 0.62, {
+        palette: [SKY, PINK, GOLD, IRIS, JADE], sound: 'small',
+      });
       // thousand-bloom: dim ember cloud, then every ember pops at once —
       // fired into a held gap so the synchronized pop owns the sky
       this._cue(T(106.6), 4, 'thousandbloom', 1.1, {
-        palette: BROC, sound: 'med', anchor: true, lift: true, speed: 56, flightT: 3.0,
+        palette: IRIS, sound: 'med', anchor: true, lift: true, speed: 56, flightT: 3.0,
       });
-      this._chase(T(108.5), 0.07, OUTSIDE_IN, 'crackle', 0.6, { palette: BROC, sound: 'small' });
+      this._chase(T(108.5), 0.07, OUTSIDE_IN, ['crackle', 'horsetail'], 0.6, { palette: [PINK, SKY, REEF, ROSE], sound: 'small' });
       // all-pad hit + the first pre-finale thunderclap
-      this._salvo(T(110.7), ALL9, 'crackle', 0.68, { palette: GOLD, layer: 'mid', sound: 'med' });
+      this._salvo(T(110.7), ALL9, ['ring', 'peony'], 0.68, { palette: [JADE, IRIS, SKY, ROSE], layer: 'mid', sound: 'med' });
       this._cue(T(110.9), 4, 'salute', 0.7, { sound: 'big', lift: true, speed: 44, flightT: 2.1 });
-      this._volley(T(112.1), [2, 6], 'thousandbloom', 1.0, { palette: BROC, sound: 'med', lifts: 2 }, 0.15);
+      this._volley(T(112.1), [2, 6], ['thousandbloom', 'prism'], 1.0, { palette: [SKY, PINK], sound: 'med', lifts: 2 }, 0.15);
       // accelerando: trio volleys, interval 1.5 → 0.28 s — the herd breaks
       // into a stampede and hands off to the finale at full gallop
       let t = T(113.5), gap = 1.5, w = 0;
       while (t < T(119.7)) {
         const base = (w * 4) % 9;
-        this._volley(t, [base, (base + 3) % 9, (base + 6) % 9], 'peony', 0.44, {
-          palette: w % 2 ? GOLD : BROC, layer: w % 3 === 2 ? 'low' : 'mid', sound: 'small', lifts: 1,
+        this._volley(t, [base, (base + 3) % 9, (base + 6) % 9], ['peony', w % 2 ? 'ghost' : 'ring', 'spider'], 0.51, {
+          palette: w % 2 ? [ROSE, SKY, REEF] : [JADE, PINK, IRIS], layer: w % 3 === 2 ? 'low' : 'mid', sound: 'small', lifts: 1,
         }, 0.04);
         if (w % 2 === 1) this._fan(t + 0.15, 9 + w % 5, 4, 42, w % 4 === 1 ? 13 : -13, { palette: GOLD });
         t += gap;
@@ -770,11 +728,10 @@ export class FinaleShow {
 
     // ============ SCENE 6 — "SUNRISE AT MIDNIGHT" (120-150) ============
     // Finale, three stages per the harbour anatomy: ripple build → 2.5 s
-    // of genuine dead air → the SUPER GOLD WALL for twelve seconds → a
+    // of genuine dead air → the full-color wave for twelve seconds → a
     // thirty-salute terminal ripple over three giant crowns → hard cut.
     // ~45% of the show's launch events live in these thirty seconds.
     {
-      const BROC = PAL('golden brocade');
       // Stage 1 (120-126.8): continuous ripple barrages, interval 0.58 →
       // 0.30 s, volleys of 2-3. Long-lived brocade only early and rarely —
       // the last three seconds are short-lived peony/spider so the sky can
@@ -786,8 +743,8 @@ export class FinaleShow {
         const late = t > T(124);
         const pat = w % 4 === 3 ? 'spider' : (!late && w % 4 === 1 ? 'brocade' : 'peony');
         const pads = w % 2 ? [base, (base + 4) % 9, (base + 7) % 9] : [base, (base + 5) % 9];
-        this._volley(t, pads, pat, pat === 'spider' ? 0.8 : 0.46, {
-          palette: w % 2 ? GOLD : BROC, layer: w % 3 === 0 ? 'low' : 'mid', sound: 'small', lifts: 1,
+        this._volley(t, pads, [pat, late ? 'crackle' : 'saturn'], pat === 'spider' ? 0.8 : 0.51, {
+          palette: w % 2 ? [IRIS, REEF, ROSE] : [SKY, PINK], layer: w % 3 === 0 ? 'low' : 'mid', sound: 'small', lifts: 1,
         }, 0.04);
         if (w % 3 === 0) {
           this._fan(t + 0.15, 9 + ((w / 3) | 0) % 5, 4, 40, ((w / 3) | 0) % 2 ? 12 : -12, { palette: GOLD });
@@ -800,7 +757,7 @@ export class FinaleShow {
       // the desert gets 2.5 s of real dark — the wall lands because of it.
       // (The 14 lift thumps at 131.7 firing in the dark are the tease.)
       // The ambience beds duck ~5 dB under the wall and the salutes — the
-      // gold roar owns the noise floor, the wind comes back with the dark.
+      // finale owns the noise floor, the wind comes back with the dark.
       at(T(131.5), () => this.audio.duckAmbience?.(20));
       this._wall(T(131.7));
       // Stage 3 (144-148): the terminal salvo — three giant crowns to max
@@ -815,10 +772,10 @@ export class FinaleShow {
         palette: GOLD, sound: 'big', anchor: true, engine: true, tail: 'glitter', speed: 66, flightT: 3.3,
       });
       this._cue(t3 + 1.70, 1, 'dahlia', 1.25, {
-        palette: BROC, sound: 'big', anchor: true, engine: true, speed: 63, flightT: 3.3,
+        palette: REEF, sound: 'big', anchor: true, engine: true, speed: 63, flightT: 3.3,
       });
       this._cue(t3 + 1.85, 7, 'dahlia', 1.25, {
-        palette: BROC, sound: 'big', anchor: true, engine: true, speed: 63, flightT: 3.3,
+        palette: PINK, sound: 'big', anchor: true, engine: true, speed: 63, flightT: 3.3,
       });
       const ripple = [...L2R, ...R2L, ...OUTSIDE_IN];
       ripple.forEach((p, k) => {

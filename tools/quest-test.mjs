@@ -92,6 +92,39 @@ try {
       await remote('set_select_value', { device: right, value: 0 });
       await step();
     };
+    // Take a ball by ray, aim at the cup and release without moving
+    // the player's head. Then pick up another with a close hand.
+    const drop = world.starDrop;
+    const [cherry, lagoon] = drop.balls;
+    const r = hand('right');
+    await lookAt(cherry.home);
+    await button(right, 1, 1);
+    await step();
+    checks.orb = r.held === cherry && !interactions.ghost.visible;
+    await lookAt(drop.rim);
+    checks.cup = r.overCup && r.held === cherry;
+    await button(right, 1, 0);
+    await step();
+    checks.drop = !r.held && ['loading', 'seated', 'refill'].includes(cherry.state);
+    const moveGrip = async (worldPoint) => {
+      const pose = await remote('get_transform', { device: right });
+      const shift = worldPoint.clone().sub(r.grip.getWorldPosition(new THREE.Vector3()));
+      const position = new THREE.Vector3().copy(pose.position).add(shift);
+      await remote('set_transform', {device:right,position});
+      await step();
+    };
+    const origin = r.grip.getWorldPosition(new THREE.Vector3());
+    await moveGrip(lagoon.home);
+    await button(right, 1, 1);
+    await step();
+    checks.nearBall = r.held === lagoon;
+    await moveGrip(drop.rim.clone().add(new THREE.Vector3(0,0.28,0)));
+    await button(right, 1, 0);
+    await step();
+    await moveGrip(origin);
+    for(let i=0;i<110 && drop.shots<2;i++) await step();
+    checks.pair = drop.shots === 2 && !r.held;
+    console.log('Star Drop', JSON.stringify(checks));
     const slot = world.restocker.slots.find((s) => s.anchor.name === 'rocketGrand');
     const item = slot.item;
     await lookAt(item.root.localToWorld(new THREE.Vector3(0, item.grabY, 0)));
@@ -164,6 +197,7 @@ try {
     await tap(right, 4);
     checks.stop = !world.show.running && world.detonator.armed;
     for (let i = 0; i < 120 && !slot.displayed; ++i) await step();
+    checks.ballsReturned = drop.balls.every(b => b.state === 'idle' && b.root.visible);
     checks.restock = slot.displayed && slot.item && !slot.item.root.visible;
     checks.wristRate = !!hand('left').grip.getObjectByName('App FPS')?.visible;
     // Teleport with a translated headset to catch rig-origin placement bugs.
@@ -195,6 +229,10 @@ try {
     });
     await step();
     const homeHead = head();
+    await aimAtGround(drop.rack.position);
+    await stick(0, -1);
+    checks.noCupJump = travel.active && !travel.valid;
+    await stick(0, 0);
     await aimAtGround(world.stand.rack.position);
     await stick(0, -1);
     checks.noRackJump = travel.active && !travel.valid && travel.marker?.visible;

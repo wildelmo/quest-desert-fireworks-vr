@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from '../lib/BufferGeometryUtils.js';
 import { randRange, randPick, clamp, mulberry32 } from './utils.js';
 import { CELL } from './particles.js';
+import { updateBloom } from './bloom.js';
 import { COLLECTION } from './collection.js';
 import { wrapper } from './stand.js';
 import { WIND } from './wind.js';
@@ -2026,7 +2027,7 @@ export class FireworksSystem {
     }
     this.emitters.push({
       kind: 'fountain', item, age: 0, duration: t.duration, sound,
-      phase: Math.random() * 7, uBurn, burnMat,
+      phase: Math.random() * 7, uBurn, burnMat, acc: 0, serial: 0, beat: 0, smoke: 0,
     });
   }
 
@@ -2188,7 +2189,7 @@ export class FireworksSystem {
       ? _v1.copy(opts.dir).normalize()
       : _v1.set(randRange(-1, 1) * (opts.spread ?? 0.1), 1, randRange(-1, 1) * (opts.spread ?? 0.1)).normalize();
     this.audio.play('lift', pos, {
-      gain: 1.25, refDistance: 4, send: 0.45, rate: randRange(0.88, 1.08), delayBySound: true,
+      gain: 1.25, refDistance: 4, send: 0.45, rate: opts.liftRate ?? randRange(0.88, 1.08), delayBySound: true,
     });
     this.utilFlashes.flash(_v2.copy(pos).setY(pos.y + 0.4), 0xffc890, 60, 0.18);
     const palette = opts.palette ?? randPick(PALETTES);
@@ -3062,14 +3063,22 @@ export class FireworksSystem {
           vx = r * Math.cos(a) * sp + dvx;
           vy = u * sp + dvy;
           vz = r * Math.sin(a) * sp + dvz;
-          cr = colA.r; cg = colA.g; cb = colA.b;
+          // A prism shell groups neighboring rays into coherent petals.
+          // Use the same tint for the trajectory, head and shed flakes.
+          let ray = colA;
+          if (opts.petals) {
+            const angle = Math.atan2(vy - dvy, vx - dvx) + phase + Math.PI;
+            const sector = Math.floor(angle * opts.petals.length / (2 * Math.PI));
+            ray = opts.petals[sector % opts.petals.length];
+          }
+          cr = ray.r; cg = ray.g; cb = ray.b;
           // tip tone: the palette accent for bi-color shells, otherwise the
           // ray color pushed most of the way to white — pink-white on
           // scarlet, pale gold on amber, mint on teal
           if (tip) { tr = tip.r; tg = tip.g; tb = tip.b; }
           else { tr = cr + (1 - cr) * 0.72; tg = cg + (1 - cg) * 0.72; tb = cb + (1 - cb) * 0.72; }
           life = baseLife * randRange(0.9, 1.1);
-          pool.trails?.add(pos, vx, vy, vz, time, life, colA, tip ?? colA,
+          pool.trails?.add(pos, vx, vy, vz, time, life, ray, tip ?? ray,
             life * 0.52, opts.power ?? (flakeTw ? 0.98 : 1.14), drag, gravity, bgy);
           hsz = (opts.psize ?? 0.12) * randRange(0.85, 1.2) * scale;
           // the head rides the rim, so on bi-color shells it burns mostly tip
@@ -3206,6 +3215,23 @@ export class FireworksSystem {
     };
 
     switch (pattern) {
+      case 'prism': {
+        // Eight wedges with a smaller sphere that relights from cool to warm.
+        // Angular groups stay distinct even after the outer rays begin to fall.
+        const petals = [0x236bff, 0x06f3be, 0xffb030, 0xff1458, 0x9b35ff, 0x19baff, 0x3ced77, 0xff288a];
+        const speed = wideGrandSpeed(12 + 11 * size);
+        spawnRays(Math.min(320, Math.round(140 + 108 * size)), speed, {
+          petals: petals.map(hex => new THREE.Color(hex)), tipSparkle: true,
+          life: (3.1 + size) * grandLife, drag: slowGrandDrag(0.46), gravity: 0.4,
+          flakes: 43, flakeTwinkle: 13, flakeTint: 0.08, flakeBright: 3.2, psize: 0.12 * grandPSize,
+        });
+        spawnSphere(Math.round(260 + 160 * size), speed * 0.46, {
+          shellSkin: true, color: 'a', shift: { color: palette.b, t: 0.45 },
+          life: 3.4 * grandLife, drag: 0.65, gravity: 0.34, twinkle: 8, psize: 0.17, whiteCore: 0.02,
+        });
+        break;
+      }
+
       case 'corona': {
         // Gold spokes separate into a wave of jewel-colored flowers. Use
         // one ballistic parent for each cluster and sample its end point
@@ -4551,49 +4577,7 @@ export class FireworksSystem {
           continue;
         }
         if (e.uBurn) e.uBurn.value = n; // the char front tracks the burn
-        // ramp up, sustain, sputter out
-        const power = n < 0.1 ? n / 0.1 : n > 0.85 ? Math.max(0.15, 1 - (n - 0.85) / 0.15) : 1;
-        const nozzle = _v3.set(0, item.nozzleY, 0);
-        item.root.localToWorld(nozzle);
-        const dir = item.axis(new THREE.Vector3());
-        e.sound?.setPosition(nozzle);
-        e.sound?.setGain(power);
-
-        // color slowly cycles between palette endpoints
-        const mixT = 0.5 + 0.5 * Math.sin(e.age * 0.7 + e.phase);
-        const c = _c1.set(item.palette.a).lerp(_c2.set(item.palette.b), mixT);
-
-        const pool = this.pool;
-        const rate = 320 * power * (0.85 + 0.3 * Math.sin(e.age * 9 + e.phase * 3));
-        e.acc = (e.acc ?? 0) + rate * dt;
-        const count = Math.floor(e.acc);
-        e.acc -= count;
-        if (count > 0) {
-          pool.spawn(count, (idx) => {
-            const spread = 0.16;
-            _v1.copy(dir);
-            _v1.x += randRange(-spread, spread);
-            _v1.z += randRange(-spread, spread);
-            _v1.normalize().multiplyScalar(randRange(6.5, 13) * (0.7 + power * 0.4));
-            const white = Math.random() < 0.12;
-            // thin smeared sparks — a spray of fine fire threads, not balls
-            pool.set(idx,
-              nozzle.x + randRange(-0.01, 0.01), nozzle.y, nozzle.z + randRange(-0.01, 0.01),
-              _v1.x, _v1.y, _v1.z,
-              white ? 3.8 : c.r * 3.0, white ? 3.7 : c.g * 3.0, white ? 3.4 : c.b * 3.0,
-              time, randRange(0.6, 1.4),
-              randRange(0.018, 0.038), 1.0, 1.6, Math.random() < 0.2 ? 40 : 0,
-              CELL.GLOW, 0.03);
-          });
-        }
-        // flickering ground light (from the shared pool — see constructor)
-        if (!e.lightSlot) e.lightSlot = this._acquireEmitterLight(e);
-        if (e.lightSlot) {
-          const L = e.lightSlot.light;
-          L.position.copy(nozzle).y += 0.5;
-          L.color.copy(c);
-          L.intensity = 5 * power * (0.7 + Math.random() * 0.6);
-        }
+        updateBloom(this, e, dt, time);
       } else if (e.kind === 'belt') {
         const item = e.item;
         if (!this.items.has(item)) { // despawned mid-rip

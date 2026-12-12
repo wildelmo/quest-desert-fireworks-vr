@@ -11,6 +11,7 @@ import { buildShore } from './shore.js';
 import { createPlaya } from './playa.js';
 import { createSky, createNightEnvMap, MOON_DIR } from './sky.js';
 import { FinaleShow } from './show.js';
+import { StarDrop } from './star-drop.js';
 import { buildStand } from './stand.js';
 import { batchShelf, setOnShelf } from './shelf.js';
 import { WIND, updateWind, windGust } from './wind.js';
@@ -1337,6 +1338,12 @@ export function createWorld(scene, fireworks, pool, audio) {
     decals.addStatic(foot.x, foot.z, 0.25, 0.18, 0.78);
   }
   decals.addStatic(-1.3, 2.0, 0.8, 0.8, 0.3);
+  const starDrop = new StarDrop(scene, fireworks, audio);
+  for (const x of [-0.47, 0, 0.47]) {
+    const point = starDrop.rack.localToWorld(new THREE.Vector3(x, 0, 0));
+    landingObstacles.push({ x: point.x, z: point.z, radius: 0.54 });
+    decals.addStatic(point.x, point.z, 0.36, 0.31, 0.36);
+  }
   const restocker = new Restocker(fireworks, stand.anchors);
   const torch = new Torch(scene, pool, audio);
   torch.root.position.copy(stand.torchHome);
@@ -1352,6 +1359,7 @@ export function createWorld(scene, fireworks, pool, audio) {
     landingObstacles.push({ x: point.x, z: point.z, radius });
   }
   decals.addStatic(3.4, 0.6, 0.3, 0.26, 0.45);
+  starDrop.show = show;
   detonator.onFire = () => show.start(detonator.wireCurve);
   show.onEnd = () => detonator.rearm();
 
@@ -1387,6 +1395,7 @@ export function createWorld(scene, fireworks, pool, audio) {
     detonator,
     show,
     stand,
+    starDrop,
     detonators: [detonator],
     landingObstacles,
     exitBoard: stand.board,
@@ -1397,6 +1406,7 @@ export function createWorld(scene, fireworks, pool, audio) {
       updateWind(dt, time); // the one place the shared wind advances
       sky.update(dt, time, fireworks.ambientPulse);
       stand.update(time);
+      starDrop.update(dt, time);
       restocker.update(dt);
       torch.update(dt, time, terrainHeight);
       campfire.update(dt, time);

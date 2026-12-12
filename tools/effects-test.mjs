@@ -252,6 +252,46 @@ const r = await page.evaluate(async () => {
     pool.stompedAlive = 0;
   }
 
+  // Count the actual colored rays before tone mapping, independently of
+  // the reflections and smoke that use the palette's first color.
+  const prism = burstAt('prism');
+  const wedges = new Set();
+  scan(prism, i => {
+    const rgb = pool.aColor.array.subarray(i * 3, i * 3 + 3);
+    if (Math.max(...rgb) > 5.5) wedges.add([...rgb].map(c => c.toFixed(2)).join(','));
+  });
+  out.prismColors = wedges.size >= 8;
+
+  const drop = app.world.starDrop;
+  const [ball, other] = drop.balls;
+  const launchCount = drop.shots;
+  const player = { pulse() {} };
+  // Simulate an actual unassisted toss past the lip between display frames.
+  ball.root.position.copy(drop.rim).add(new THREE.Vector3(-0.72,0.34,0));
+  drop.release(ball,player,false,new THREE.Vector3(2.7,0,0));
+  out.freeFlight = ball.state === 'air';
+  await waitGame(0.3);
+  out.caughtToss = ball.state === 'loading';
+  other.root.position.copy(drop.rim).add(new THREE.Vector3(0,0.18,0));
+  drop.release(other,player,false);
+  await waitGame(2.2);
+  out.twoLoads = drop.shots === launchCount+2 && drop.balls.every(b=>b.state==='idle');
+  ball.root.position.copy(drop.rim).add(new THREE.Vector3(-1.5,0.3,0));
+  drop.release(ball,player,false,new THREE.Vector3(-0.5,0,0));
+  await waitGame(1.8);
+  out.missReturns = drop.shots === launchCount+2 && ball.root.position.equals(ball.home) && ball.state==='idle';
+
+  const cone = fireworks.createItem('fountain',true);
+  cone.root.position.set(0,fireworks.groundHeight(0,-4),-4);
+  cone.state='planted';
+  cone.ignite();
+  await waitGame(cone.type.fuseTime+3.3);
+  const plume = fireworks.emitters.find(e=>e.item===cone);
+  out.bloomOpened = plume?.beat===1 && plume.serial>650;
+  await waitGame(6.4);
+  out.bloomFinale = plume?.beat===8 && plume.serial>3200 && plume.serial<6000;
+  await waitGame(0.6);
+  out.bloomComplete = cone.state==='spent' && !fireworks.emitters.includes(plume) && !plume.lightSlot;
   out.costs = costs;
   return out;
 });

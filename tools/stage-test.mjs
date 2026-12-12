@@ -102,7 +102,9 @@ try {
     page.evaluate((key) => {
       const { camera, world, interactions, THREE } = window.__app;
       const pos = new THREE.Vector3();
-      if (key === 'exit') world.exitBoard.getWorldPosition(pos);
+      if (key === 'cup') pos.copy(world.starDrop.rim);
+      else if (String(key).startsWith('ball')) pos.copy(world.starDrop.balls[Number(key.at(-1))].home);
+      else if (key === 'exit') world.exitBoard.getWorldPosition(pos);
       else if (key === 'planted') {
         const item = [...interactions.fireworks.items].find((i) => i.state === 'planted' && !i.isLit);
         item.root.localToWorld(pos.set(0, item.grabY, 0));
@@ -114,6 +116,29 @@ try {
       pos.project(camera);
       return [((pos.x + 1) * innerWidth) / 2, ((1 - pos.y) * innerHeight) / 2];
     }, key);
+  const playBall = async (index) => {
+    const ball = await aim('ball' + index);
+    const cup = await aim('cup');
+    for (const [x,y] of [ball,cup]) {
+      const {width,height} = page.viewportSize();
+      assert.ok(x>0 && x<width && y>0 && y<height, 'cup and balls inside view');
+    }
+    const before = await page.evaluate(() => window.__app.world.starDrop.shots);
+    await page.touchscreen.tap(...ball);
+    await advance(0.1);
+    assert.equal(await page.evaluate(() => window.__app.interactions.desktop.held?.design.name),
+      ['Cherry','Lagoon','Prism'][index]);
+    await page.touchscreen.tap(...cup);
+    await advance(1.1);
+    assert.equal(await page.evaluate(() => window.__app.world.starDrop.shots), before+1);
+    assert.equal(await page.evaluate(() => window.patterns.at(-1)), ['dahlia','corona','prism'][index]);
+    await advance(2);
+    assert.ok(await page.evaluate(() => window.__app.interactions.desktop.pitch>0.5));
+    await advance(3.5);
+    assert.ok(await page.evaluate(() => window.__app.world.starDrop.balls.every(b=>b.root.visible && b.state==='idle')));
+  };
+  await playBall(2);
+  await playBall(1);
   for (const [i, type] of ['rocketGrand', 'rocketLarge'].entries()) {
     await page.mouse.click(...(await aim(type)));
     await advance(0.1);
@@ -145,6 +170,7 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   await click('#btn-sandbox');
   await advance(0.3);
+  await playBall(0);
   for (const target of ['rocketGrand', 'exit', 0, 1, 2]) {
     const [x, y] = await aim(target);
     assert.ok(x > 0 && x < 390 && y > 0 && y < 844, 'outside portrait frame: ' + target);

@@ -56,7 +56,7 @@ export function pointed(ix, caster) {
 
 export function placeable(item) {
   return (
-    item && !item.isTorch && item.type.kind !== 'belt' && item.state !== 'active' && item.state !== 'spent'
+    item && !item.orb && !item.isTorch && item.type.kind !== 'belt' && item.state !== 'active' && item.state !== 'spent'
   );
 }
 export function canLight(item) {
@@ -114,6 +114,8 @@ export function sand(ix, ray) {
   ray.at(t, point);
   const local = ix.world.stand.rack.worldToLocal(v.copy(point));
   if (Math.abs(local.x) < 1.2 && Math.abs(local.z) < 0.65) return null;
+  ix.world.starDrop.rack.worldToLocal(v.copy(point));
+  if (Math.abs(v.x) < 0.72 && Math.abs(v.z) < 0.4) return null;
   for (const mark of ix.pads) {
     if (point.distanceToSquared(mark.position) < 0.22) point.copy(mark.position);
   }
@@ -165,9 +167,9 @@ export function createPads(scene) {
     depthWrite: false,
     blending: THREE.AdditiveBlending,
   });
-  return [-0.94, 0.24, 1.02].map((x) => {
+  return [[-0.97, -3.75], [-0.37, -2.85], [0.26, -3.75]].map(([x, z]) => {
     const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.set(x, terrainHeight(x, -3.57) + 0.03, -3.57);
+    mesh.position.set(x, terrainHeight(x, z) + 0.03, z);
     mesh.visible = false;
     scene.add(mesh);
     return mesh;

@@ -28,15 +28,15 @@ supports Meta Quest, desktop browsers and touch screens.
   the gold arrow, then release the stick to arrive facing that way.
 - **Sandbox** opens the stand on desktop and touch screens. Pick a piece or its
   nameplate, tap a gold ring or an open patch of sand, then tap the placed firework
-  to light it. Plant two or more to unlock **Light all**. The camera follows a rising
-  rocket on these screens. Drag to take control or use **Face stand** to come back.
+  to light it. Plant two or more to unlock **Light all**. The camera follows rockets,
+  fountains and Star Drop on these screens. Drag to take control or use **Face stand** to come back.
   The red **EXIT** flag returns to the title.
 
 The display includes bright flashes and loud reports. Start with a low headphone volume.
 
 ## The Desert Bloom stand
 
-![The lantern, two-tier stand and red exit flag beside the lake](docs/stand.jpg)
+![A multicolor fountain in front of the stand, with Star Drop beside the exit flag](docs/stand.jpg)
 
 Each piece returns to its own spot. The color and emblem on a rocket identify the effect.
 The show and quick-launch mode still use the full library of patterns.
@@ -49,29 +49,41 @@ The show and quick-launch mode still use the full library of patterns.
 | **Nova** | A violet wave of 32 smaller flowers |
 | **Spinner** | A spinning pinwheel with four trails |
 | **Candle** | Eight comets |
-| **Bloom** | A fountain of sparks |
+| **Bloom** | Twin rotating jets open into five colors with crackling flowers at their tips and a 12-branch finish |
 | **Finale** | A 16-shot barrage |
 | **Crackers** | A red coil that unrolls in your hand. Tap to toss it and tap again to light it. |
 
-## The detonator
+## Star Drop
 
-Off to the right of camp sits a wooden **TNT plunger box** — hazard chevrons, blinking
-armed lamp, red wire snaking away over the dunes. Grab the T-handle and shove it all the
-way down (desktop: just click it). A spark races along the wire to a buried mortar
-battery — nine pads in an arc plus a nearer five-pad "pontoon" row — and a
-choreographed **two-and-a-half-minute show at Victoria Harbour pace** fills the sky,
-fired as *volleys, never polite singles* (~750 launches, peaking around twenty a
-second). Six scenes: a **galloping triple-salvo opening** that rips across the arc in
-waves; a crimson tide of **pistil-heart volleys** under glitter-tail chrysanthemum
-anchors, woven **fan-comet crisscrosses** underneath; a pastel novelty garden of
-**smileys, twin hearts and red five-pointed stars** that face the campsite, hydrangea
-rings, butterflies and corkscrews; a hushed interlude — **parachute flares** drifting
-over a shimmer of mines, one colossal lone gold **kamuro**, the **niagara waterfall
-curtains** (kept exactly as they were, frying-metal sizzle and all), a strobe-willow
-sea; an accelerando of ripple chases; and then 2.5 seconds of dead black before the
-**SUPER GOLD WALL** — every pad, three altitude bands at once, twelve seconds of solid
-gold — capped by a thirty-salute ripple and three giant crowns, then a hard cut to
-black. The handle springs back up when the desert goes quiet, ready to go again.
+Look to the right of the **EXIT** flag. Pick one of the three balls and watch the
+rim light up in that color. Each ball returns to its seat after a launch or miss.
+
+- On **Quest**, hold Grip to pick up a ball. Drop or toss it into the cup.
+  For seated play, point at the cup and release when the rim turns green.
+  Try one ball in each hand and drop them in succession to overlap the bursts.
+- On **desktop or touch**, tap a ball and then the cup. The camera follows the
+  burst and eases back to your previous view. Drag to take control at any point.
+
+**Cherry** opens into a red and amber dahlia with a heart inside. **Lagoon** sends
+out a wave of blue and turquoise flowers around a ringed planet. **Prism** fans
+out eight colors around a color-changing center. During the big show, Star Drop
+uses smaller bursts and skips the secondary effect to leave room for the display.
+
+## The lake show
+
+Press **B** on Quest or choose **Watch show**. You can also push down the handle
+on the wooden plunger box to the right of camp. A spark races along the wire and
+the show opens with twin fans over the lake. Press **B** again to stop it.
+
+The two-and-a-half-minute show mixes different colors and shapes within each
+wave. Rings cross the paths of falling willows, ghost shells change color in
+midair, and hearts and stars open above the water. At the midpoint, a giant
+Prism blooms over two small ringed planets. Blue and violet curtains fall first,
+then rose and pink. The pace picks up until a brief silence before the finale.
+A gold crown hangs between turquoise and pink bursts as the final reports echo
+off the mesas. The plunger springs back up when the desert goes quiet.
+
+![Prism and twin Saturn rings over the lake](docs/prism.jpg)
 
 ## Play it
 
@@ -228,10 +240,10 @@ npm run test:effects # pattern geometry, delayed blooms, trails and emitter clea
 npm run test:quest # Quest 3 stereo, controllers, fireworks, locomotion and directed teleport
 npm run test:performance # rendering work, particle lifetimes, stand inventory, XR settings
 npm run test:audio:browser # real Web Audio stress + entire show/sandbox audio render
-node tools/show-test.mjs # cue timing, particle budgets, finale and reset (requires npm start)
+npm run test:show  # color and shape overlap, cue timing, particle budgets, finale and reset
 ```
 
-The stage and Quest tests start temporary servers. Set `TEST_URL` to target an
+Browser tests start temporary servers. Set `TEST_URL` to target an
 existing server. The Quest test injects Meta's [Immersive Web Emulation Runtime](https://github.com/meta-quest/immersive-web-emulation-runtime)
 into a separate Chromium context. Its virtual Touch controllers drive the browser's
 WebXR events and gamepads. The runtime is a development dependency. Check frame

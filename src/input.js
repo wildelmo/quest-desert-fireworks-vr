@@ -254,6 +254,9 @@ export class Interactions {
         && (item.type.kind === 'fountain' || item.type.kind === 'candle'
           || item.type.kind === 'pinwheel' || item.type.kind === 'belt')) list.push(item);
     }
+    for (const ball of this.world.starDrop.balls) {
+      if (ball.state === 'idle' || ball.state === 'held') list.push(ball);
+    }
     list.push(this.world.torch);
     return list;
   }
@@ -263,6 +266,14 @@ export class Interactions {
   grab(item, holderObject, holderTag, grabPoint = null) {
     if (item.holder) return false;
     item.holder = holderTag;
+    if (item.orb) {
+      item.state = 'held';
+      holderObject.add(item.root);
+      item.root.position.set(0, 0.046, -0.045);
+      item.root.quaternion.identity();
+      this.audio.play('knock', grabCenter(item, _v1), { gain: 0.45, rate: 1.52 });
+      return true;
+    }
     // 'active' (erupting fountain, firing candle) and 'spent' keep their
     // state — overwriting would let the item read as unlit and re-ignite
     if (item.state !== 'active' && item.state !== 'spent') item.state = 'held';
@@ -282,9 +293,14 @@ export class Interactions {
   }
 
   /** Release a held item; plants it if its base is near the ground. */
-  release(item) {
+  release(item, aimed = false, velocity = null) {
+    const owner = item.holder;
     item.holder = null;
     this.scene.attach(item.root);
+    if (item.orb) {
+      this.world.starDrop.release(item, owner, aimed, velocity);
+      return item.state;
+    }
 
     if (item.isTorch) {
       // let go over the stake spot and it racks itself back upright
@@ -379,7 +395,7 @@ export class Interactions {
   updateGhost(item) {
     // plant preview under a held firework (not one already going off, and
     // not a belt — belts drape, they don't plant)
-    if (!item || item.isTorch || item.state === 'active' || item.type.kind === 'belt') { this.ghost.visible = false; return; }
+    if (!item || item.orb || item.isTorch || item.state === 'active' || item.type.kind === 'belt') { this.ghost.visible = false; return; }
     const p = item.root.getWorldPosition(_v1);
     const groundY = terrainHeight(p.x, p.z);
     const axis = item.axis(_v2);
@@ -595,7 +611,11 @@ export class XRHand {
         return;
       }
       if (!this.held) this._gripEdge(true,true);
-      else if (this._gripDown && this._ray() && placeable(this.held)) {
+      else if (this.held.orb && this._ray() && this.ix.world.starDrop.aimed(this.aim.ray)) {
+        this.ix.release(this.held, true);
+        this.held = null;
+        this.triggerHeld = false;
+      } else if (this._gripDown && this._ray() && placeable(this.held)) {
         place(this.ix,this,sand(this.ix,this.aim.ray));
       }
     });
@@ -741,7 +761,7 @@ export class XRHand {
       }
       if (this.ix.grab(best, this.grip, this, _v3.copy(gripPos))) {
         this.held = best;
-        if (distant) pickupPose(best, this.grip);
+        if (distant && !best.orb) pickupPose(best, this.grip);
         this.triggerHeld = fromTrigger;
         this.pulse(0.35, 45, 2);
       }
@@ -796,6 +816,7 @@ export class XRHand {
     const focus = this._hoverItem;
     const teleport = right && this.ix.teleport.active ? this.ix.teleport : null;
     const cue = teleport ? (!teleport.valid ? 'Choose another spot' : teleport.pinned ? 'Point to face' : 'Twist to turn') :
+      this.held?.orb ? (this.overCup ? 'Release to launch' : this.held.design.name + ' · Drop') :
       this._overExit ? 'EXIT' : placeable(this.held) ? this.held.design.name : focus ? actionFor(focus) : null;
     if (this._displayIndex !== director.index || this._displayMode !== director.mode || this._lastCue !== cue || this._row !== row) {
       this._row = row;
@@ -827,6 +848,7 @@ export class XRHand {
       ctx.font = '36px sans-serif';
       const action = director.mode === 'idle' ? 'Record' : director.mode === 'recording' ? 'Loop' : 'Stop';
       const label = teleport ? (teleport.valid ? (teleport.pinned ? 'Release stick to go' : 'Grip pins • Release to go') : 'Trigger cancels') :
+        this.held?.orb ? (this.overCup ? 'Star Drop' : 'Drop into glowing ring') :
         this._overExit ? 'Trigger to leave' :
         placeable(this.held) ? 'Aim down • Trigger to plant' :
         row ? 'Trigger • '+(right?'A':'X')+'  Light all' : focus ?
@@ -834,14 +856,14 @@ export class XRHand {
         right ? '↑ Travel   A Next   B Show' : 'X  Back     Y  ' + action;
       ctx.fillText(label,256,121,490);
       tex.needsUpdate = true;
-      this.tag.position.set(right ? 0.095 : -0.095,0.06,0);
+      this.tag.position.set((right ? 1 : -1) * (this.held?.orb ? 0.175 : 0.095), 0.06, 0);
       this._displayTime = this._displayIndex === -1 ? 7 : 2.4;
       this._displayIndex = director.index;
       this._displayMode = director.mode;
     }
     if (cue) this._displayTime = 1;
     this._displayTime -= dt;
-    this.tag.visible = this._displayTime > 0 && (teleport || !this.held || placeable(this.held)) && !this.plunger;
+    this.tag.visible = this._displayTime > 0 && (teleport || !this.held || this.held.orb || placeable(this.held)) && !this.plunger;
     this.tag.material.opacity = clamp(this._displayTime*3,0,1);
   }
 
@@ -865,7 +887,10 @@ export class XRHand {
       if (this.plunger) { this.onRelease(); return; }
       if (!this.held || this._releaseTimer >= 0) return;
       this._snapshotThrow();
-      this._releaseTimer = RELEASE_DEBOUNCE;
+      // A toss starts at the release pose. Waiting for grip debounce
+      // moves the ball past the rim on a fast underhand swing.
+      if (this.held.orb) this._confirmRelease();
+      else this._releaseTimer = RELEASE_DEBOUNCE;
     }
   }
 
@@ -887,7 +912,8 @@ export class XRHand {
     this._releaseTimer = -1;
     const item = this.held;
     if (!item) return;
-    const result = this.ix.release(item);
+    const aimed = item.orb && this._ray() && this.ix.world.starDrop.aimed(this.aim.ray);
+    const result = this.ix.release(item, aimed, this._throwValid ? this._throwVel : null);
     // a drop carries the hand's momentum (the integrator treats a missing
     // vel as the legacy straight drop, so this is always safe to set)
     if (result === 'dropped' && this._throwValid) {
@@ -948,6 +974,11 @@ export class XRHand {
   // wider — halo at the grab point, tick when the candidate changes
   _updateHover() {
     const aiming=this._ray();
+    const starDrop = this.ix.world.starDrop;
+    const over = !!this.held?.orb && ((aiming && starDrop.aimed(this.aim.ray)) ||
+      starDrop.over(this.held.root.getWorldPosition(_v2)));
+    if (over && !this.overCup) this.pulse(0.25, 25, 1);
+    this.overCup = over;
     this.landing=aiming && placeable(this.held) ? sand(this.ix,this.aim.ray) : null;
     this._overExit=false;
     if (this.ix.teleportBusy || this.held || this.plunger) {
@@ -1164,10 +1195,10 @@ export class DesktopControls {
     camera.fov = 74 + 14 * clamp((1.45 - camera.aspect) / 0.65, 0, 1);
     camera.updateProjectionMatrix();
     const extent = camera.aspect * Math.tan((camera.fov * Math.PI) / 360);
-    const back = clamp((1 / extent - 0.82) * 2.25, 0, 3.7);
-    this.pitch = -0.204 + 0.03 * back;
-    this.yaw = 0.358 - 0.035 * back;
-    player.position.set(-0.7 + 0.27 * back, 0, 0.2 + back);
+    const back = clamp((1 / extent - 0.87) * 2.45, 0, 3.94);
+    this.pitch = -0.204 + 0.029 * back;
+    this.yaw = 0.05 - 0.006 * back;
+    player.position.set(-0.7, 0, 1.19 + back);
     this.cursor.set(0, 0);
     this.atStand = true;
     this.positionHand();
@@ -1242,6 +1273,18 @@ export class DesktopControls {
       this.ix.onExit();
       return;
     }
+    if (this.held?.orb) {
+      if (this.ix.world.starDrop.aimed(this.raycaster.ray)) {
+        const item = this.held;
+        this.ix.release(item, true);
+        this.held = null;
+        this.follow = {
+          item, until: this.ix.fireworks.time + 6.4,
+          yaw: this.yaw, pitch: this.pitch, atStand: this.atStand,
+        };
+      } else this.toggleGrab();
+      return;
+    }
     if (!this.held && hit?.det) {
       hit.det.autoPlunge();
       return;
@@ -1260,10 +1303,13 @@ export class DesktopControls {
     }
     if (place(this.ix, this, sand(this.ix, this.raycaster.ray), this.tilt, this.yaw)) this.tilt = 0;
   }
+  followLaunch(item, dir) {
+    if (this.follow?.item === item) this.follow.dir = dir;
+  }
   light(item) {
     if (!item.ignite()) return;
-    if (item.type.kind === 'rocket' || item.type.kind === 'cake') {
-      this.follow = { item, until: this.ix.fireworks.time + item.type.fuseTime + 9 };
+    if (['rocket', 'cake', 'fountain'].includes(item.type.kind)) {
+      this.follow = { item, until: this.ix.fireworks.time + item.type.fuseTime + (item.type.duration ?? 9) };
     }
   }
   lightRow() {
@@ -1297,14 +1343,31 @@ export class DesktopControls {
     const ix = this.ix;
     if (this.follow) {
       const { item, until } = this.follow;
-      if (ix.fireworks.time > until) {
+      const remaining = until - ix.fireworks.time;
+      if (remaining <= 0) {
+        if (item.orb) {
+          this.yaw = this.follow.yaw;
+          this.pitch = this.follow.pitch;
+          this.atStand = this.follow.atStand;
+        }
         this.follow = null;
+      } else if (item.orb && this.follow.dir) {
+        // Ease back to the view where the ball was loaded. Never move
+        // the player, and let a drag or walk interrupt either leg.
+        this.atStand = false;
+        const { dir, yaw, pitch } = this.follow;
+        const returning = remaining < 1.2;
+        const k = 1 - Math.exp(-dt * 4.8);
+        const turn = (returning ? yaw : Math.atan2(-dir.x, -dir.z)) - this.yaw;
+        this.yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * k;
+        this.pitch += ((returning ? pitch : 0.64) - this.pitch) * k;
       } else if (item.state === 'active' && ix.fireworks.items.has(item)) {
         this.atStand = false;
         // Desktop spectator only. The headset always stays under head tracking.
         const d = _v1.copy(item.root.position).sub(ix.camera.getWorldPosition(_v2));
         const elev = Math.atan2(d.y + 0.8, Math.hypot(d.x, d.z));
-        const pitch = item.type.kind === 'cake' ? 1.23 : Math.max(-0.13, elev);
+        const pitch = item.type.kind === 'cake' ? 1.23 :
+          item.type.kind === 'fountain' ? Math.atan2(d.y + 2.34, Math.hypot(d.x, d.z)) : Math.max(-0.13, elev);
         const turn = Math.atan2(-d.x, -d.z) - this.yaw;
         const k = 1 - Math.exp(-dt * 5);
         this.pitch += (pitch - this.pitch) * k;
@@ -1327,15 +1390,18 @@ export class DesktopControls {
     this.syncView();
     const hit = this.hasPointer ? this.target() : null;
     this.focus = this.held ? null : hit?.item;
+    this.overCup = this.hasPointer && !!this.held?.orb && ix.world.starDrop.aimed(this.raycaster.ray);
     this.landing = this.hasPointer && placeable(this.held) ? sand(ix, this.raycaster.ray) : null;
-    this.canvas.style.cursor = this.drag?.moved ? 'grabbing' : hit || this.landing ? 'pointer' : 'grab';
+    this.canvas.style.cursor = this.drag?.moved ? 'grabbing' : hit || this.landing || this.overCup ? 'pointer' : 'grab';
     const count = readyCount(ix);
     this.volley.hidden = count < 2;
     let msg = 'Choose a firework · Drag to look around';
     if (hit?.exit) msg = 'Exit to menu';
+    else if (this.held?.orb) msg = this.held.design.name + ' · Tap the glowing cup to launch';
     else if (this.held?.isTorch) msg = 'Torch · Touch a fuse or tap a firework';
     else if (this.held?.beltPts) msg = 'Crackers · Tap to toss, then tap to light';
     else if (this.held) msg = this.held.design.name + ' · Tap a gold ring or the sand to plant';
+    else if (hit?.item?.orb) msg = 'Take ' + hit.item.design.name + ' · Star Drop';
     else if (hit?.item)
       msg = hit.item.isLit
         ? actionFor(hit.item)
