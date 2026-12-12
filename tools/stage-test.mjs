@@ -69,6 +69,31 @@ try {
   await click('#loop');
   await advance(0.1);
   assert.equal(await page.locator('#loop').innerText(), 'Record loop');
+
+  await click('#draw');
+  assert.equal(await page.locator('#draw').getAttribute('aria-pressed'), 'true');
+  await click('#loop');
+  await page.mouse.move(245, 155);
+  await page.mouse.down();
+  await page.mouse.move(360, 60, { steps: 12 });
+  await page.mouse.move(475, 155, { steps: 12 });
+  await advance(0.25);
+  const preview = () => page.evaluate(() => {
+    const { scene, renderer, camera } = window.__app;
+    renderer.render(scene, camera);
+    return scene.getObjectByName('Skywriting')?.visible;
+  });
+  assert.equal(await preview(), true);
+  await page.mouse.up();
+  await advance(0.1);
+  assert.equal(await preview(), false);
+  assert.equal(await page.evaluate(() => window.__app.director.cues.length), 1);
+  await click('#loop');
+  await advance(2.25);
+  assert.deepEqual(await page.evaluate(() => window.patterns.slice(-2)), ['skywriting', 'skywriting']);
+  await click('#loop');
+  await page.keyboard.press('d');
+  assert.equal(await page.locator('#draw').getAttribute('aria-pressed'), 'false');
   await click('#back-btn');
   await click('#btn-show');
   await advance(4.5);
@@ -168,6 +193,19 @@ try {
   await page.touchscreen.tap(...(await aim('exit')));
   assert.equal(await page.evaluate(() => document.querySelector('#overlay').inert), false);
   await page.setViewportSize({ width: 390, height: 844 });
+  await click('#btn-desktop');
+  await click('#draw');
+  const cdp = await page.context().newCDPSession(page);
+  const stroke = (type, x, y) => cdp.send('Input.dispatchTouchEvent', {
+    type, touchPoints: x === undefined ? [] : [{ x, y }],
+  });
+  await stroke('touchStart', 85, 260);
+  await stroke('touchMove', 195, 120);
+  await stroke('touchMove', 305, 260);
+  await stroke('touchEnd');
+  await advance(2.7);
+  assert.equal(await page.evaluate(() => window.patterns.at(-1)), 'skywriting');
+  await click('#back-btn');
   await click('#btn-sandbox');
   await advance(0.3);
   await playBall(0);
@@ -185,7 +223,7 @@ try {
   await page.touchscreen.tap(...(await aim('exit')));
   assert.equal(await page.evaluate(() => document.querySelector('#overlay').inert), false);
   assert.deepEqual(errors, []);
-  console.log('PASS: touch, mouse, keyboard, loop playback, mute, watch, camp, and return to menu.');
+  console.log('PASS: skywriting, touch, mouse, keyboard, loop playback, mute, watch, camp, and return to menu.');
 } finally {
   await browser?.close();
   site.close();

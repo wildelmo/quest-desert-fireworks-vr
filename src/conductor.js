@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SkyPen } from './skywriting.js';
 import { clamp } from './utils.js';
 import { terrainHeight } from './terrain.js';
 
@@ -19,7 +20,7 @@ export class Conductor {
     this.world = world;
     this.index = 0;
     this.shots = 0;
-    this.next = new Map();
+    this.lastLaunch = new Map();
     this.resetLoop();
   }
 
@@ -72,20 +73,28 @@ export class Conductor {
   // Intersect the aim ray with a dome. Invert the display comet's exact
   // drag-integrated trajectory so that it opens under the pointer, even
   // when looking up in VR. Keep low taps clear of the far bank.
-  launch(origin, ray, source, repeat = false) {
+  launch(origin, ray, source, repeat = false, drawing = null) {
     const fw = this.fw;
-    if (fw.time < (this.next.get(source) ?? -1)) return false;
-    const effect = EFFECTS[this.index];
-    const dir = ray.clone().normalize();
-    if (dir.y < 0.19) {
-      dir.y = 0;
-      dir.normalize().multiplyScalar(0.98);
-      dir.y = 0.2;
+    const elapsed = fw.time - (this.lastLaunch.get(source) ?? -Infinity);
+    // People lift the pen briefly between strokes. Give quick successive
+    // strokes the smaller burst and keep both hands on separate timers.
+    const cooldown = this.world.show.running ? 0.65 : 0.34;
+    if (elapsed < (drawing ? 0.14 : cooldown)) return false;
+    const effect = drawing?.effect ?? EFFECTS[this.index];
+    let goal;
+    if (drawing) goal = drawing.center.clone();
+    else {
+      const dir = ray.clone().normalize();
+      if (dir.y < 0.19) {
+        dir.y = 0;
+        dir.normalize().multiplyScalar(0.98);
+        dir.y = 0.2;
+      }
+      goal = origin.clone().addScaledVector(dir, 94);
     }
-    const goal = origin.clone().addScaledVector(dir, 94);
     const pad = origin.clone().lerp(goal, 0.7);
     pad.y = terrainHeight(pad.x, pad.z) + 0.22;
-    goal.y = Math.max(pad.y + 15, goal.y);
+    goal.y = Math.max(pad.y + (drawing ? 5 : 15), goal.y);
     const flightT = 0.88 + clamp((goal.y - pad.y) / 120, 0, 0.65);
     const k = (1 - Math.exp(-0.35 * flightT)) / 0.35;
     const velocity = goal.clone().sub(pad);
@@ -93,10 +102,10 @@ export class Conductor {
     velocity.divideScalar(k);
     // A sustained sweep interleaves smaller, shorter-lived shells. Bound
     // both player hands independently and leave room for the main show.
-    const small = repeat || this.world.show.running || this.mode === 'playing';
-    this.next.set(source, fw.time + (this.world.show.running ? 0.65 : 0.34));
+    const small = repeat || elapsed < cooldown || this.world.show.running || this.mode === 'playing';
+    this.lastLaunch.set(source, fw.time);
     this.shots++;
-    const cue = { pad, velocity, effect, flightT, small };
+    const cue = { pad, velocity, effect, flightT, small, drawing };
     if (this.mode === 'recording') {
       cue.time = fw.time - this.start;
       this.cues.push(cue);
@@ -105,7 +114,7 @@ export class Conductor {
     return true;
   }
 
-  fire({ pad, velocity, effect, flightT, small }) {
+  fire({ pad, velocity, effect, flightT, small, drawing }) {
     const fw = this.fw;
     const size = effect.size * (small ? 0.58 : 1);
     fw.mortarShot(pad, {
@@ -114,23 +123,25 @@ export class Conductor {
       flightT,
       size,
       palette: effect,
-      pattern: effect.pattern,
+      pattern: drawing ? 'skywriting' : effect.pattern,
+      drawing: drawing ? { ...drawing, small } : undefined,
       tail: small ? undefined : 'glitter',
       sound: small ? 'med' : 'big',
       driftScale: 0.048,
-      onBurst: small
-        ? undefined
-        : (pos) => {
-            fw.schedule(0.58, () =>
-              fw.burst(pos, {
-                pattern: effect.heart,
-                palette: { a: effect.b, b: 0xfff2cf },
-                size: 0.38,
-                sound: 'small',
-                noFlash: true,
-              })
-            );
-          },
+      onBurst:
+        small || drawing
+          ? undefined
+          : (pos) => {
+              fw.schedule(0.58, () =>
+                fw.burst(pos, {
+                  pattern: effect.heart,
+                  palette: { a: effect.b, b: 0xfff2cf },
+                  size: 0.38,
+                  sound: 'small',
+                  noFlash: true,
+                })
+              );
+            },
     });
   }
 }
@@ -169,6 +180,9 @@ export function setupStage(ix, director, enterCamp, exit) {
   const toggle = document.querySelector('#show-toggle');
   const loop = document.querySelector('#loop');
   const hint = document.querySelector('#hint');
+  const draw = document.querySelector('#draw');
+  const pen = new SkyPen(ix.fireworks);
+  let writing = false;
   const canvas = renderer.domElement;
   const ray = new THREE.Raycaster();
   let active = false,
@@ -199,32 +213,71 @@ export function setupStage(ix, director, enterCamp, exit) {
     director.index = i;
     buttons.forEach((b, j) => b.setAttribute('aria-pressed', String(i === j)));
   }
-  function shoot(x, y, repeat) {
+  function message(text) {
+    hint.textContent = text;
+    hint.style.opacity = '1';
+    messageUntil = ix.fireworks.time + 4;
+  }
+  function setWriting(enabled) {
+    pen.cancel();
+    pointer = null;
+    writing = enabled;
+    draw.setAttribute('aria-pressed', String(enabled));
+    message(
+      enabled ? 'Draw in the sky · Release to launch' : 'Tap the sky to launch · Hold to fire a volley'
+    );
+  }
+  draw.onclick = (e) => {
+    setWriting(!writing);
+    if (e.detail) draw.blur();
+  };
+  function aim(x, y) {
     ray.setFromCamera({ x: x * 2 - 1, y: 1 - y * 2 }, camera);
+    return ray.ray;
+  }
+  function shoot(x, y, repeat) {
+    aim(x, y);
     if (director.launch(ray.ray.origin, ray.ray.direction, 'screen', repeat)) hint.style.opacity = '0';
   }
   canvas.addEventListener('pointerdown', (e) => {
-    if (!active || e.button !== 0) return;
+    if (!active || pointer || e.button !== 0) return;
     canvas.setPointerCapture(e.pointerId);
     pointer = { id: e.pointerId, x: e.clientX / innerWidth, y: e.clientY / innerHeight };
-    shoot(pointer.x, pointer.y, false);
+    if (writing) {
+      const { origin, direction } = aim(pointer.x, pointer.y);
+      if (!pen.begin(origin, direction, EFFECTS[director.index])) {
+        message('Start your drawing above the horizon');
+        pointer = null;
+      } else hint.style.opacity = '0';
+    } else shoot(pointer.x, pointer.y, false);
   });
   canvas.addEventListener('pointermove', (e) => {
     if (pointer?.id !== e.pointerId) return;
     pointer.x = e.clientX / innerWidth;
     pointer.y = e.clientY / innerHeight;
+    if (writing) pen.draw(aim(pointer.x, pointer.y).direction);
   });
   for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
     canvas.addEventListener(event, (e) => {
-      if (e.pointerId === pointer?.id) pointer = null;
+      if (e.pointerId !== pointer?.id) return;
+      if (writing && event === 'pointerup') {
+        pen.draw(aim(e.clientX / innerWidth, e.clientY / innerHeight).direction);
+        if (!pen.finish(director)) message('Drag across the sky to draw');
+      } else pen.cancel();
+      pointer = null;
     });
   }
   window.addEventListener('blur', () => {
+    pen.cancel();
     pointer = null;
   });
   window.addEventListener('keydown', (e) => {
     if (!active || e.repeat) return;
-    if (e.key === 'Escape') exit();
+    if (e.key === 'Escape') {
+      if (writing) setWriting(false);
+      else exit();
+    }
+    if (e.code === 'KeyD') setWriting(!writing);
     if (e.code === 'KeyL') director.toggleLoop();
     if (/^[1-6]$/.test(e.key)) select(Number(e.key) - 1);
     if (e.code === 'Space' && e.target.tagName !== 'BUTTON') {
@@ -259,11 +312,12 @@ export function setupStage(ix, director, enterCamp, exit) {
       if (show && !world.show.running) director.toggleShow();
       layout();
       canvas.style.cursor = 'crosshair';
-      hint.textContent = show ? 'Tap the sky to join in' : 'Tap the sky to launch · Hold to fire a volley';
-      hint.style.opacity = '1';
-      messageUntil = ix.fireworks.time + 4;
+      message(show ? 'Tap the sky to join in' : 'Tap the sky to launch · Hold to fire a volley');
     },
     leave() {
+      pen.cancel();
+      writing = false;
+      draw.setAttribute('aria-pressed', 'false');
       pointer = null;
       director.resetLoop();
       document.body.classList.remove('watching');
@@ -273,7 +327,7 @@ export function setupStage(ix, director, enterCamp, exit) {
     },
     update() {
       if (!active) return;
-      if (pointer) shoot(pointer.x, pointer.y, true);
+      if (pointer && !writing) shoot(pointer.x, pointer.y, true);
       if (ix.fireworks.time > messageUntil) hint.style.opacity = '0';
       const showing = world.show.running || world.detonator.anim === 'down';
       const recording = director.mode === 'recording';

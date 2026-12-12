@@ -92,6 +92,25 @@ try {
       await remote('set_select_value', { device: right, value: 0 });
       await step();
     };
+    const pen = hand('right').pen;
+    const beforeDraw = director.shots;
+    await lookAt(new THREE.Vector3(-5, 10, -18));
+    await button(right, 1, 1);
+    await step();
+    await lookAt(new THREE.Vector3(0, 16, -18));
+    await lookAt(new THREE.Vector3(5, 10, -18));
+    checks.skyPreview = pen.active && pen.guide?.visible && pen.count > 20 && !hand('right').held;
+    await button(right, 1, 0);
+    await step();
+    checks.skyDrawn = !pen.active && !pen.guide?.visible && director.shots === beforeDraw + 1;
+    await button(right, 1, 1);
+    await step();
+    await lookAt(new THREE.Vector3(1, 16, -18));
+    await select();
+    await button(right, 1, 0);
+    await step();
+    checks.skyCancel = !pen.active && director.shots === beforeDraw + 1;
+    console.log('Skywriting', JSON.stringify(checks));
     // Take a ball by ray, aim at the cup and release without moving
     // the player's head. Then pick up another with a close hand.
     const drop = world.starDrop;

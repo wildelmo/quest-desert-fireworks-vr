@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Color, Vector3 } from 'three';
+import { Color, Scene, Vector3 } from 'three';
 import { Conductor, EFFECTS } from '../src/conductor.js';
+import { SkyPen, writeBurst } from '../src/skywriting.js';
 import { TrailPool } from '../src/trails.js';
 
 const eye = new Vector3(4, 1.65, -2.8);
@@ -142,4 +143,112 @@ test('trails survive ring wrap, future births, expiry and clearing the title', (
   pool.update(8.5);
   assert.equal(pool.mesh.geometry.instanceCount, 0);
   assert.equal(pool.mesh.visible, false);
+});
+
+function createPen({ fw }) {
+  fw.scene = new Scene();
+  fw.pool = { uniforms: { uTime: { value: 0 }, uRes: { value: null } } };
+  return new SkyPen(fw);
+}
+
+test('a tap, a hand tremor and a cancelled stroke leave no drawing or launch', () => {
+  const { director, shots } = setup();
+  const pen = createPen(director);
+  assert.equal(pen.begin(eye, new Vector3(0, -1, 0), EFFECTS[0]), false);
+  assert.equal(pen.guide, undefined);
+  pen.begin(eye, aim, EFFECTS[0]);
+  assert.equal(pen.finish(director), false);
+  pen.begin(eye, aim, EFFECTS[0]);
+  for (let i = 0; i < 12; i++)
+    pen.draw(
+      aim
+        .clone()
+        .setX(aim.x + 0.005 * (i % 2))
+        .normalize()
+    );
+  assert.equal(pen.finish(director), false);
+  pen.begin(eye, aim, EFFECTS[0]);
+  pen.draw(new Vector3(0, 1, 0));
+  pen.cancel();
+  assert.equal(pen.finish(director), false);
+  assert.equal(pen.guide.visible, false);
+  assert.equal(shots.length, 0);
+});
+
+test('a loop keeps the sky stroke, location and colors after drawing again', () => {
+  const { director, shots, step } = setup();
+  const pen = createPen(director);
+  director.toggleLoop();
+  pen.begin(eye, aim, EFFECTS[4]);
+  pen.draw(new Vector3(-1, 0.5, -1).normalize());
+  assert.ok(pen.finish(director));
+  const { drawing } = shots[0];
+  const points = drawing.points.slice();
+  assert.ok(impact(shots[0]).distanceTo(drawing.center) < 0.00001);
+  step(0.5);
+  director.toggleLoop();
+  pen.begin(new Vector3(-5, 1, 4), aim, EFFECTS[1]);
+  pen.draw(new Vector3(0, 1, 0));
+  assert.ok(pen.finish(director));
+  step(0.9);
+  assert.equal(shots[2].pattern, 'skywriting');
+  assert.equal(shots[2].palette, EFFECTS[4]);
+  assert.deepEqual(shots[2].drawing.points, points);
+  assert.deepEqual(impact(shots[2]), impact(shots[0]));
+  assert.equal(director.fw.scene.children.length, 1);
+});
+
+test('quick successive strokes use a smaller burst for the second stroke', () => {
+  const { director, shots, step } = setup();
+  const pen = createPen(director);
+  for (const t of [0, 0.18]) {
+    step(t);
+    pen.begin(eye, aim, EFFECTS[3]);
+    pen.draw(new Vector3(0, 1, 0));
+    assert.ok(pen.finish(director));
+  }
+  assert.equal(shots[1].drawing.small, true);
+  assert.equal(shots[0].drawing.small, false);
+});
+
+test('a very long stroke preserves both ends and stays within the particle budgets', () => {
+  const { director, shots } = setup();
+  const pen = createPen(director);
+  const end = new Vector3(-1, 0.5, -1).normalize();
+  pen.begin(eye, aim, EFFECTS[1]);
+  for (let i = 0; i < 21; i++) pen.draw(i % 2 ? aim : end);
+  assert.equal(pen.guide.geometry.drawRange.count, pen.count);
+  assert.ok(pen.count <= pen.guide.geometry.attributes.position.count);
+  assert.ok(pen.finish(director));
+  const { drawing } = shots[0];
+  const { points } = drawing;
+  assert.ok(new Vector3().fromArray(points).sub(eye).normalize().distanceTo(aim) < 0.001);
+  assert.ok(
+    new Vector3()
+      .fromArray(points, points.length - 3)
+      .sub(eye)
+      .normalize()
+      .distanceTo(end) < 0.03
+  );
+  for (const small of [true, false]) {
+    let stars = 0,
+      trails = 0;
+    const pool = {
+      spawn(n, fill) {
+        for (let i = 0; i < n; i++) fill(i);
+      },
+      set(...args) {
+        assert.ok(args.every(Number.isFinite));
+        stars++;
+      },
+      trails: {
+        add() {
+          trails++;
+        },
+      },
+    };
+    writeBurst(pool, drawing.center, 0, { ...drawing, small });
+    assert.ok(stars > 0 && stars <= (small ? 1200 : 4340));
+    assert.ok(trails > 0 && trails <= (small ? 42 : 100));
+  }
 });

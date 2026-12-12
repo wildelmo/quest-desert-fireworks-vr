@@ -13,6 +13,7 @@
 import * as THREE from 'three';
 import { actionFor, canLight, createPads, lightRow, readyCount, pickupPose, place, placeable, pointed, sand } from './sandbox.js';
 import { Teleport } from './teleport.js';
+import { SkyPen } from './skywriting.js';
 import { EFFECTS } from './conductor.js';
 import { terrainHeight, terrainNormal } from './terrain.js';
 import { clamp, randRange, randPick } from './utils.js';
@@ -234,7 +235,10 @@ export class Interactions {
 
     // leaving vr: dump queued haptics and any comfort fade mid-flight
     renderer.xr?.addEventListener?.('sessionend', () => {
-      for (const h of this.hands) h.resetFeel?.();
+      for (const h of this.hands) {
+        h.pen.cancel();
+        h.resetFeel?.();
+      }
       this.teleport.cancel();
       comfort.clear();
     });
@@ -533,6 +537,7 @@ export class XRHand {
     // The pointer pose is independent of the grip (and differs between
     // Touch generations). Never infer aim from the plastic model.
     this.aim = new THREE.Raycaster();
+    this.pen = new SkyPen(interactions.fireworks);
     this.pointer = renderer.xr.getController(index);
     interactions.player.add(this.pointer);
     this.grip = renderer.xr.getControllerGrip(index);
@@ -584,6 +589,7 @@ export class XRHand {
     });
     this.grip.addEventListener('disconnected', () => {
       if (this.handedness === 'right') this.ix.teleport.cancel();
+      this.pen.cancel();
       this.snapReady = false;
       this.gamepad = this._hoverItem = this.landing = null;
       this.painting = this._gripDown = this.triggerHeld = false;
@@ -608,6 +614,11 @@ export class XRHand {
       if (this.handedness === 'right' && this.ix.teleport.active) {
         this.ix.teleport.cancel();
         this.pulse(0.2, 30);
+        return;
+      }
+      if (this.pen.active) {
+        this.pen.cancel();
+        this.pulse(0.18, 32);
         return;
       }
       if (!this.held) this._gripEdge(true,true);
@@ -770,6 +781,13 @@ export class XRHand {
         this.painting = true;
         return;
       }
+      // Only a free Grip pointing into open sky can start a drawing.
+      if (!fromTrigger && !this.painting && !this.ix.teleportBusy && this._ray() &&
+          this.pen.begin(this.ix.camera.getWorldPosition(_v2), this.aim.ray.direction,
+            EFFECTS[this.ix.director.index])) {
+        this.pulse(0.24, 45);
+        return;
+      }
       // closed on air: soft double tick so the miss is felt, not guessed
       this.pulse(0.1, 20, 1);
       this.pulse(0.1, 20, 1, 90);
@@ -816,6 +834,7 @@ export class XRHand {
     const focus = this._hoverItem;
     const teleport = right && this.ix.teleport.active ? this.ix.teleport : null;
     const cue = teleport ? (!teleport.valid ? 'Choose another spot' : teleport.pinned ? 'Point to face' : 'Twist to turn') :
+      this.pen.active ? 'Skywriting' :
       this.held?.orb ? (this.overCup ? 'Release to launch' : this.held.design.name + ' · Drop') :
       this._overExit ? 'EXIT' : placeable(this.held) ? this.held.design.name : focus ? actionFor(focus) : null;
     if (this._displayIndex !== director.index || this._displayMode !== director.mode || this._lastCue !== cue || this._row !== row) {
@@ -848,12 +867,13 @@ export class XRHand {
       ctx.font = '36px sans-serif';
       const action = director.mode === 'idle' ? 'Record' : director.mode === 'recording' ? 'Loop' : 'Stop';
       const label = teleport ? (teleport.valid ? (teleport.pinned ? 'Release stick to go' : 'Grip pins • Release to go') : 'Trigger cancels') :
+        this.pen.active ? 'Release to fire • Trigger cancels' :
         this.held?.orb ? (this.overCup ? 'Star Drop' : 'Drop into glowing ring') :
         this._overExit ? 'Trigger to leave' :
         placeable(this.held) ? 'Aim down • Trigger to plant' :
         row ? 'Trigger • '+(right?'A':'X')+'  Light all' : focus ?
         (canLight(focus) ? 'Trigger to light' : 'Grip to take') :
-        right ? '↑ Travel   A Next   B Show' : 'X  Back     Y  ' + action;
+        right ? '↑ Travel   A Next   B Show' : 'X Back   Y ' + action + '   Grip Draw';
       ctx.fillText(label,256,121,490);
       tex.needsUpdate = true;
       this.tag.position.set((right ? 1 : -1) * (this.held?.orb ? 0.175 : 0.095), 0.06, 0);
@@ -884,6 +904,14 @@ export class XRHand {
       if (!this.held && !this.plunger) this.onSqueeze(fromTrigger);
     } else {
       if (!fromTrigger) this._gripDown = false;
+      if (!fromTrigger && this.pen.active) {
+        if (!this._ray() || this.ix.teleportBusy) this.pen.cancel();
+        else {
+          this.pen.draw(this.aim.ray.direction);
+          if (this.pen.finish(this.ix.director)) this.pulse(0.62,75,2);
+        }
+        return;
+      }
       if (this.plunger) { this.onRelease(); return; }
       if (!this.held || this._releaseTimer >= 0) return;
       this._snapshotThrow();
@@ -981,7 +1009,7 @@ export class XRHand {
     this.overCup = over;
     this.landing=aiming && placeable(this.held) ? sand(this.ix,this.aim.ray) : null;
     this._overExit=false;
-    if (this.ix.teleportBusy || this.held || this.plunger) {
+    if (this.ix.teleportBusy || this.pen.active || this.held || this.plunger) {
       if (this.halo) this.halo.visible = false;
       this._hoverItem = null;
       return;
@@ -1069,11 +1097,16 @@ export class XRHand {
       else if (v < 0.25 && this._gripDown) this._gripEdge(false);
     }
 
+    if (this.pen.active) {
+      if (this.ix.teleportBusy || !this._ray() || this.ix.renderer.xr.getSession()?.visibilityState !== 'visible') {
+        this.pen.cancel();
+      } else this.pen.draw(this.aim.ray.direction);
+    }
     this._updateHover();
     this._updateDirector(gp,dt);
 
     const ix = this.ix;
-    if (ix.teleportBusy) return;
+    if (ix.teleportBusy || this.pen.active) return;
     const { x: ax, y: ay } = this.stick;
     if (this.handedness === 'left') {
       // head-relative smooth locomotion
