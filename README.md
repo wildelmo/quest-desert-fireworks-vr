@@ -190,7 +190,8 @@ To audition any recipe without a headset: `node tools/render-sounds.mjs out whoo
   evaluates the same drag and gravity as the moving core, so trails follow head turns.
 - The salt lake (`src/playa.js`) shades the reflection of each burst light against
   three layers of moving ripples. The sky, smoke and water share the light positions
-  and colors. No second scene render or screen-space history is needed.
+  and colors. The Gaia photograph stays at a fixed exposure during the show.
+  Each burst adds a local halo. Smoke can still drift across the stars.
 - Terrain is an analytic dune heightfield (`src/terrain.js`), so planting, walking, item
   drops and rocket ground-hits all sample the exact same function.
 - Lighting is full PBR: a tiny procedural equirect night sky on `scene.environment`
@@ -209,7 +210,7 @@ To audition any recipe without a headset: `node tools/render-sounds.mjs out whoo
   campfire embers, dust motes, swaying scrub, even the gusting of the audio wind
   bed — and the sand remembers the night: scorch rings under pads and spent shells,
   embers that fall all the way back, charred husks and sticks, red paper litter.
-- The stand batches its fixed geometry by material. Nine shared printed designs
+- The stand batches its timber, fittings and resting fireworks by material. Nine shared printed designs
   cover every restock. Controller and desktop targeting use the same world-space
   selection areas for the pieces and the shelf labels. The exit flag uses a
   deforming mesh for both rendering and hit testing.
@@ -245,17 +246,24 @@ and resource bounds; listening on the Quest is still needed to validate device
 performance. In a browser console, `window.__app.audio.getDiagnostics()` reports
 current/peak allocations, refusals, fades, HRTF usage, and actual audio latency.
 
-VR defaults favor steady frame delivery: the eye buffers render at 90% per
-dimension (19% fewer pixels), with dynamic moon shadows disabled in immersive
-VR. `?xrScale=1&shadows=1` restores full resolution and shadows. Desktop rendering
-keeps shadows. Foveation remains off to avoid the visible tile boundaries on
-the thin firework trails. The shared particle pool trims unused
-and expired ends from its submitted draw range, retaining future-born effects.
+### Measuring frame delivery on Quest
 
-`window.__app.getPerformance()` reports recent frame-interval and CPU submission
-percentiles, late frames against the headset's reported target rate, submitted
-particle slots, and rendering settings. These are frame timing diagnostics,
-not GPU timing measurements; validate headset smoothness on the Quest itself.
+[Open with the FPS counter](https://wildelmo.github.io/quest-desert-fireworks-vr/?stats=1)
+in Quest Browser and enter VR. Look beside the left controller for the number of
+app frames delivered in the last second. The counter is off on the normal URL.
+Compare the view of the stand, holding a rocket, and watching the show.
+
+- VR renders at 80% of native width and height. The lamp, torch and campfire
+  stay lit. Three more point lights follow the most influential nearby effects.
+  Smoke, water and sky still receive the full set of eight burst lights.
+- On compatible headsets, repeated missed frames lower peripheral resolution
+  in two small steps. Stable frame delivery restores peripheral detail more
+  slowly. Use `?foveation=0` to keep it off or `?xrScale=1&shadows=1` to
+  restore native eye buffers and moon shadows. Desktop retains full lighting.
+- In the browser console, `window.__app.getPerformance()` reports recent app
+  FPS, frame interval and CPU submission percentiles, late frames, draw calls,
+  triangles, particle slots and XR settings. Hardware frame timing depends on
+  the headset. These measurements exclude compositor-generated frames.
 
 MIT licensed. Nearly all art and audio are procedural; the exceptions are credited in
 [`assets/textures/README.md`](assets/textures/README.md) (sky and moon imagery, and the

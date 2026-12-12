@@ -8,25 +8,21 @@ import { CELL } from './particles.js';
 const SKY_RADIUS = 1500;
 
 function createSkyDome(pool) {
-  const geo = new THREE.SphereGeometry(SKY_RADIUS, 96, 52);
+  const geo = new THREE.SphereGeometry(SKY_RADIUS, 72, 40);
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
     fog: false,
     uniforms: {
-      // linear-light values chosen so the ACES+sRGB output pipe reproduces
-      // the pre-tonemap night exactly (solved numerically, not eyeballed) —
-      // raw-writing linear colors into an sRGB buffer was crushing the
-      // gradient into a handful of banded near-black codes
-      topColor: { value: new THREE.Color(0x0f162b) },
-      midColor: { value: new THREE.Color(0x212e53) },
-      horizonColor: { value: new THREE.Color(0x653e58) },
-      glowColor: { value: new THREE.Color(0x96492e) },
+      // Keep the upper sky close to black. Only the thin layer of dust
+      // along the horizon catches the distant camp lights.
+      topColor: { value: new THREE.Color(0x070911) },
+      midColor: { value: new THREE.Color(0x0d1324) },
+      horizonColor: { value: new THREE.Color(0x3b2c47) },
+      glowColor: { value: new THREE.Color(0x512836) },
       uMoonDir: { value: MOON_DIR.clone() },
       uLights: pool?.uniforms.uLights ?? {value:Array.from({length:8},()=>new THREE.Vector4(0,0,0,0))},
       uTints: pool?.uniforms.uTints ?? {value:Array.from({length:8},()=>new THREE.Color())},
-      uPulse: { value: 0 },
-      uWash: { value: new THREE.Color(1, 1, 1) },
     },
     vertexShader: /* glsl */`
       varying vec3 vDir, vScatter;
@@ -42,7 +38,7 @@ function createSkyDome(pool) {
           float distance2 = max(dot(toward,toward), 1.);
           float cosine = max(dot(toward * inversesqrt(distance2), vDir), 0.);
           float weight = min(uLights[i].w / (360. + distance2 * 0.048), 1.25);
-          vScatter += uTints[i] * weight * (0.023 * pow(cosine, 12.) + 0.048 * pow(cosine, 52.));
+          vScatter += uTints[i] * weight * (0.008 * pow(cosine, 23.) + 0.042 * pow(cosine, 70.));
         }
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
         gl_Position = projectionMatrix * mv;
@@ -52,32 +48,32 @@ function createSkyDome(pool) {
     fragmentShader: /* glsl */`
       varying vec3 vDir, vScatter;
       uniform vec3 topColor, midColor, horizonColor, glowColor;
-      uniform vec3 uMoonDir, uWash;
-      uniform float uPulse;
+      uniform vec3 uMoonDir;
       void main() {
         float h = clamp(vDir.y, -0.05, 1.0);
-        vec3 col = mix(midColor, topColor, smoothstep(0.08, 0.56, h));
-        col = mix(horizonColor, col, smoothstep(0.0, 0.32, h));
+        vec3 col = mix(midColor, topColor, smoothstep(0.06, 0.48, h));
+        col = mix(horizonColor, col, smoothstep(0.0, 0.22, h));
         // dusty warm glow hugging the horizon
-        float glow = pow(clamp(1.0 - h * 3.8, 0.0, 1.0), 2.5);
+        float glow = pow(clamp(1.0 - h * 6.0, 0.0, 1.0), 2.5);
         col += glowColor * glow * 0.5;
-        // the moon hangs in a wide cool halo, not on flat black: a tight
-        // gradient around it plus a very broad sky-brightening toward it
         float md = max(dot(normalize(vDir), uMoonDir), 0.0);
-        col += vec3(0.040, 0.047, 0.065) * (pow(md, 18.0) * 0.85 + pow(md, 4.0) * 0.12);
-        // big bursts wash the vault: strongest in the horizon dust, a
-        // whisper at the zenith
-        col += uPulse * (0.15 + 0.85 * glow) * uWash + vScatter / (1. + 4. * vScatter);
-        // ordered dither: one LSB of noise breaks the gradient's contours
-        col += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898,78.233))) * 43758.5453) - 0.5) / 255.0;
+        col += vec3(0.021, 0.026, 0.043) * (pow(md, 66.0) + 0.06 * pow(md, 9.0));
+        // Only illuminate the atmosphere around the actual bursts.
+        col += vScatter / (1. + 5. * vScatter);
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
+        // One display code of dither. Applying this in linear space made
+        // the near-black sky crawl across the eyes as the head moved.
+        float grain = fract(52.982 * fract(dot(gl_FragCoord.xy, vec2(0.06711,0.00584))));
+        gl_FragColor.rgb += (grain - 0.5) / 255.0;
       }
     `,
   });
   const mesh = new THREE.Mesh(geo, mat);
-  mesh.renderOrder = -10;
+  // At far depth the opaque pass can reject pixels already covered by
+  // the dunes, props and water before shading the sky.
+  mesh.renderOrder = 10;
   mesh.frustumCulled = false;
   return mesh;
 }
@@ -185,7 +181,7 @@ function createStars() {
       uniform float uPxScale;
       void main() {
         vColor = color;
-        vTwinkle = 0.75 + 0.25 * sin(uTime * (0.5 + fract(aPhase) * 2.0) + aPhase * 7.0);
+        vTwinkle = 0.84 + 0.16 * sin(uTime * (0.5 + fract(aPhase) * 2.0) + aPhase * 7.0);
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
         gl_Position = projectionMatrix * mv;
         vTwinkle *= smoothstep(0.04, 0.22, normalize(position).y);
@@ -208,7 +204,6 @@ function createStars() {
         // faint stars stay faint while first-magnitude ones keep their bite
         float pk = max(col.r, max(col.g, col.b));
         col *= 0.21 + 1.15 * pk * pk * pk * pk;
-        col += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898,78.233))) * 43758.5453) - 0.5) / 255.0;
         gl_FragColor = vec4(col, t.a);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -320,21 +315,15 @@ function bakeMilkyWayTexture(bandNormal) {
 // view and to the right, ~30 degrees up — clear of the moon, over the show.
 const CORE_DIR = new THREE.Vector3(0.4, 0.5, -0.75).normalize();
 
-// Base brightness of the Gaia band. Held down so the belt whispers behind
-// the star points rather than glowing like aurora; the altitude extinction
-// mask below (airmass eats the band near the horizon) is what lets this sit
-// higher than the old flat 0.056 without reading as a second moonrise.
-const MILKYWAY_LEVEL = 0.045;
+// Keep the photograph at constant exposure, even during the finale.
+const MILKYWAY_LEVEL = 0.041;
 
 // The Milky Way itself: ESA Gaia's all-sky map — an actual image of the
 // night sky assembled from ~1.8 billion measured stars — laid over the
 // gradient dome additively, so black sky adds nothing and the band, the
 // Great Rift dust lanes and the Magellanic Clouds come through for real.
-// Returns { group, state }: state.mat lands once a texture is in, so
-// update() can breathe the band's level against the burst wash.
 function createMilkyWay(bandNormal) {
   const group = new THREE.Group();
-  const state = { mat: null };
 
   const makeDome = (tex) => {
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -360,7 +349,6 @@ function createMilkyWay(bandNormal) {
     const mesh = new THREE.Mesh(new THREE.SphereGeometry(SKY_RADIUS * 0.99, 48, 24), mat);
     mesh.renderOrder = -9.5; // over the dome, under the star points
     mesh.frustumCulled = false;
-    state.mat = mat;
     return mesh;
   };
 
@@ -389,7 +377,7 @@ function createMilkyWay(bandNormal) {
     () => { group.add(makeDome(bakeMilkyWayTexture(bandNormal))); },
   );
 
-  return { group, state };
+  return group;
 }
 
 function moonTexture() {
@@ -573,7 +561,7 @@ function createMountains() {
     // target must be the dome's own warm horizon tone — a cool blue lifts
     // the ridge BRIGHTER than the sky behind it and reads as paper cutouts.
     const base = new THREE.Color(color);
-    const top = base.clone().lerp(new THREE.Color(0x49334c), 0.45);
+    const top = base.clone().lerp(new THREE.Color(0x2a2237), 0.45);
     const cols = new Float32Array(posAttr.length);
     const cTmp = new THREE.Color();
     for (let k = 0; k < posAttr.length; k += 3) {
@@ -597,8 +585,8 @@ function createMountains() {
     mesh.renderOrder = -7;
     return mesh;
   };
-  group.add(make(1250, 32, 68, 0x52314a, 5));
-  group.add(make(950, 16, 38, 0x281f36, 11));
+  group.add(make(1250, 32, 68, 0x35253a, 5));
+  group.add(make(950, 16, 38, 0x1c192b, 11));
   return { group, washU };
 }
 
@@ -674,8 +662,10 @@ export function createSky(scene, pool = null) {
   const stars = createStars();
   const moon = createMoon();
   const mountains = createMountains();
-  const haze = createMilkyWay(BAND_NORMAL);
-  scene.add(dome, stars, haze.group, moon, mountains.group);
+  const galaxy = createMilkyWay(BAND_NORMAL);
+  galaxy.name = 'Milky Way';
+  dome.name = 'Night sky';
+  scene.add(dome, stars, galaxy, moon, mountains.group);
   const shooters = [new ShootingStar(pool), new ShootingStar(pool)];
 
   const du = dome.material.uniforms;
@@ -690,14 +680,8 @@ export function createSky(scene, pool = null) {
     update(dt, time, pulse) {
       su.uTime.value = time;
       for (const s of shooters) s.update(dt, time);
-      // the vault answers big bursts: dome wash up, milky way politely down
-      // (the band must never fight the show for the same sky)
-      const e = pulse ? Math.min(pulse.energy, 2.6) : 0;
-      du.uPulse.value = e * 0.022;
-      if (pulse) du.uWash.value.copy(pulse.color);
-      if (pulse) mountains.washU.value.copy(pulse.color).multiplyScalar(e * 0.02);
-      const mw = haze.state.mat;
-      if (mw) mw.color.setScalar(MILKYWAY_LEVEL * (1 - 0.7 * Math.min(1, e)));
+      // Ground haze still catches a little reflected color.
+      if (pulse) mountains.washU.value.copy(pulse.color).multiplyScalar(Math.min(pulse.energy, 2.6) * 0.004);
     },
     setViewport(fbWidth, fbHeight) {
       // star sizes are authored in 1080-buffer pixels; rescale to the real

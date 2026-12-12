@@ -972,7 +972,12 @@ export class XRHand {
       this._hoverPt.copy(target.point);
     }
     if (best !== this._hoverItem) {
-      if (best) this.pulse(0.12, 12, 1);
+      // Passing a boundary should feel like a single detent, even when
+      // tracking noise alternates between adjacent rockets.
+      if (best && performance.now() >= (this._nextHoverTick ?? 0)) {
+        this._nextHoverTick = performance.now() + 110;
+        this.pulse(0.12, 12, 1);
+      }
       this._hoverItem = best;
     }
     if (best || this._overExit) {

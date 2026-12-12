@@ -14,6 +14,7 @@ import { randRange, randPick, clamp } from './utils.js';
 import { Conductor, setupStage } from './conductor.js';
 import { titleScene } from './title.js';
 import { FrameMetrics } from './frame-metrics.js';
+import { XRLighting, XRFramePacing, WristRate } from './xr-performance.js';
 
 const params = new URLSearchParams(location.search);
 
@@ -31,19 +32,13 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPrefere
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.xr.enabled = true;
-// Reserve GPU headroom for tracking and held objects: 0.9 per dimension
-// shades 19% fewer XR pixels. This does not change desktop resolution.
-// ?xrScale=1 opts back into native eye-buffer resolution.
-const xrScale = parseFloat(params.get('xrScale'));
-renderer.xr.setFramebufferScaleFactor(Number.isFinite(xrScale) ? clamp(xrScale, 0.6, 1.2) : 0.9);
-// fixed foveated rendering OFF by default (three.js defaults it to 1.0):
-// FFR's screen-fixed tile boundaries are glaring on this content — thin
-// bright lattice and soft glows on near-black sky — showing up as a dark
-// seam that sweeps the scene when you tilt your head, and a vertical
-// resolution step at the lens edge. Use uniform resolution scaling above
-// for headroom; ?foveation=0..1 opts back in if desired.
+// Render at 80% per dimension on headsets. Start with full peripheral
+// detail and lower it only during sustained missed frames.
+const scale = parseFloat(params.get('xrScale'));
+const xrScale = Number.isFinite(scale) ? clamp(scale, 0.6, 1.2) : 0.8;
+renderer.xr.setFramebufferScaleFactor(xrScale);
 const foveation = parseFloat(params.get('foveation'));
-renderer.xr.setFoveation(Number.isFinite(foveation) ? clamp(foveation, 0, 1) : 0);
+const pacing = new XRFramePacing(renderer.xr, Number.isFinite(foveation) ? clamp(foveation, 0, 1) : null);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.1;
 // real moon shadows over the campsite (?shadows=0 to opt out on weak GPUs);
@@ -58,9 +53,17 @@ if (params.get('shadows') !== '0') {
 // Moonlight and burst lighting remain. ?shadows=1 explicitly restores them.
 renderer.xr.addEventListener('sessionstart', () => {
   renderer.shadowMap.enabled = params.get('shadows') === '1';
+  xrLighting.setActive(true);
+  pacing.reset();
+  frameMetrics.reset();
+  wristRate?.reset();
 });
 renderer.xr.addEventListener('sessionend', () => {
   renderer.shadowMap.enabled = params.get('shadows') !== '0';
+  xrLighting.setActive(false);
+  pacing.reset();
+  frameMetrics.reset();
+  wristRate?.reset();
 });
 document.body.appendChild(renderer.domElement);
 
@@ -94,6 +97,7 @@ scene.add(pool.points);
 const audio = new AudioEngine();
 const fireworks = new FireworksSystem(scene, pool, audio, terrainHeight);
 const world = createWorld(scene, fireworks, pool, audio);
+const xrLighting = new XRLighting(scene, fireworks);
 const interactions = new Interactions({ scene, camera, player, renderer, fireworks, world, audio });
 
 // XR hands
@@ -306,12 +310,15 @@ if (params.get('autostart') === 'desktop' || params.get('demo')) {
 // expose for tests / tinkering
 window.__app = { scene, camera, player, renderer, fireworks, world, audio, pool, interactions, director, stage, WIND, THREE };
 const frameMetrics = new FrameMetrics();
+const wristRate = params.get('stats') === '1' ? new WristRate() : null;
 window.__app.getPerformance = () => ({
   ...frameMetrics.snapshot(renderer.xr.getSession()?.frameRate),
   drawCalls: renderer.info.render.calls,
   particleSlotsSubmitted: pool.points.geometry.drawRange.count,
   particleCapacity: pool.capacity,
-  xrScale: Number.isFinite(xrScale) ? clamp(xrScale, 0.6, 1.2) : 0.9,
+  xrScale,
+  foveation: renderer.xr.getFoveation() ?? 0,
+  triangles: renderer.info.render.triangles,
   shadows: renderer.shadowMap.enabled,
 });
 
@@ -365,14 +372,19 @@ renderer.setAnimationLoop((timestamp) => {
   let fbWidth = renderer.domElement.width;
   let fbHeight = renderer.domElement.height;
   if (renderer.xr.isPresenting) {
-    const layer = renderer.xr.getBaseLayer?.();
-    fbWidth = (layer?.framebufferWidth ?? layer?.textureWidth ?? fbWidth * 2) / 2; // per-eye
-    fbHeight = layer?.framebufferHeight ?? layer?.textureHeight ?? fbHeight;
+    const viewport = renderer.xr.getCamera().cameras[0]?.viewport;
+    if (viewport) {
+      fbWidth = viewport.z;
+      fbHeight = viewport.w;
+    }
+    wristRate?.update(timestamp, interactions.hands);
   }
   pool.update(time, fbWidth, fbHeight);
   world.setViewport?.(fbWidth, fbHeight);
   audio.updateListener(renderer.xr.isPresenting ? renderer.xr.getCamera() : camera);
 
+  xrLighting.update(camera);
+  pacing.record(timestamp);
   renderer.render(scene, camera);
   if (firstFrame) {
     document.body.classList.remove('loading');

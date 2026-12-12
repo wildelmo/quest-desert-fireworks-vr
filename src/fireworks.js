@@ -1332,6 +1332,10 @@ export class FireworkItem {
   update(dt, time) {
     const sys = this.system;
 
+    // Static shelf geometry includes the unlit fuse. Nothing animates
+    // until the piece is picked up or its refill animation starts.
+    if (this.slotHome && !this.root.visible && this.state === 'idle' && !this.isLit) return;
+
     // belt strand: rope sim + instance stamping, before the fuse logic so
     // the fuse anchors chase the strand's current end
     if (this.beltPts) this._updateBelt(dt);

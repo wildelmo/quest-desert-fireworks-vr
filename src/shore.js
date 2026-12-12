@@ -12,7 +12,7 @@ export function buildShore(scene, obstacles) {
     c = new THREE.Color();
   function butte(x, z, radius, height, hue) {
     obstacles.push({ x, z, radius: 2.8 * radius });
-    const n = 72,
+    const n = 48,
       prev = [];
     const profile = [
       [-16, 3.3],
@@ -122,9 +122,9 @@ export function buildShore(scene, obstacles) {
             new THREE.Vector3(x + u * h * Math.cos(rotation), base + v * h, z + u * h * Math.sin(rotation))
         )
       );
-      const stem = new THREE.TubeGeometry(path, 12, h * r, 12, false);
+      const stem = new THREE.TubeGeometry(path, 9, h * r, 8, false);
       const p = path.getPoint(1);
-      const cap = new THREE.SphereGeometry(h * r, 12, 6).translate(p.x, p.y, p.z);
+      const cap = new THREE.SphereGeometry(h * r, 8, 5).translate(p.x, p.y, p.z);
       parts.push(stem, cap);
     };
     const l = 0.52 + random() * 0.19,

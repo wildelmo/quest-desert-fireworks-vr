@@ -48,8 +48,8 @@ export function createPlaya(scene, pool) {
         vec3 c = texture2D(uNoise, uv * 0.067 + vec2(0.001,0.) * uTime).rgb;
         vec3 wave = (a * 0.44 + b * 0.38 + c * 0.18) - 0.5;
         vec3 reflected = reflect(-eye, normalize(vec3(wave.x * 0.14, 1., wave.y * 0.46)));
-        vec3 col = mix(vec3(0.025,0.035,0.082), vec3(0.22,0.15,0.25),
-                       exp(-abs(reflected.y) * 8.)) + wave.z * 0.09;
+        vec3 col = mix(vec3(0.009,0.014,0.035), vec3(0.115,0.089,0.155),
+                       exp(-abs(reflected.y) * 8.)) + wave.z * 0.052;
         for (int i = 0; i < 8; ++i) {
           if (uLights[i].w <= 0.) continue;
           vec3 l = uLights[i].xyz - vPos;

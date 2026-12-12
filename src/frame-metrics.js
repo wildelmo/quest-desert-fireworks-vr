@@ -3,6 +3,10 @@ export class FrameMetrics {
   constructor() {
     this.intervals = new Float32Array(240);
     this.submission = new Float32Array(240);
+    this.reset();
+  }
+
+  reset() {
     this.count = 0;
     this.head = 0;
     this.last = null;
@@ -25,6 +29,7 @@ export class FrameMetrics {
     const p95 = Math.max(0, Math.ceil(this.count * 0.95) - 1);
     return {
       samples: this.count,
+      fps: this.count ? Math.round((1000 * this.count) / intervals.reduce((a, b) => a + b, 0)) : null,
       frameIntervalP95Ms: intervals[p95] ?? null,
       cpuSubmissionP95Ms: submission[p95] ?? null,
       targetRate: targetRate ?? null,

@@ -29,7 +29,7 @@ try {
     window.device.installRuntime({ forceInstall:true });
   `,
   });
-  await page.goto(site.base);
+  await page.goto(site.base + '/?stats=1');
   await page.click('#btn-vr');
   await page.waitForFunction(
     () =>
@@ -98,7 +98,15 @@ try {
     checks.focus = hand('right')._hoverItem === item;
     await button(right, 1, 1);
     await step();
-    checks.pull = hand('right').held === item;
+    checks.pull = hand('right').held === item && item.root.visible && !slot.displayed;
+    const view = renderer.xr.getCamera().cameras[0].viewport;
+    const res = window.__app.pool.uniforms.uRes.value;
+    checks.eyeSize = res.x === view.z && res.y === view.w;
+    let lamps = 0;
+    window.__app.scene.traverseVisible((o) => {
+      if (o.isPointLight) lamps++;
+    });
+    checks.vrLights = lamps === 6;
     await lookAt(interactions.pads[0].position);
     checks.preview = !!hand('right').landing;
     await select();
@@ -155,6 +163,9 @@ try {
     checks.show = world.show.running;
     await tap(right, 4);
     checks.stop = !world.show.running && world.detonator.armed;
+    for (let i = 0; i < 120 && !slot.displayed; ++i) await step();
+    checks.restock = slot.displayed && slot.item && !slot.item.root.visible;
+    checks.wristRate = !!hand('left').grip.getObjectByName('App FPS')?.visible;
     // Teleport with a translated headset to catch rig-origin placement bugs.
     const travel = interactions.teleport;
     const stick = async (x, y) => {

@@ -6,7 +6,13 @@ import * as THREE from 'three';
 import { fbm2, valueNoise2, smoothstep, mulberry32 } from './utils.js';
 
 export const TERRAIN_SIZE = 700;
-const SEGMENTS = 180;
+// Retain the existing vertex spacing around camp and the shoreline. Far
+// dunes cover much less of each eye, so widen grid spacing toward the edge.
+const SEGMENTS = 112;
+function gridCoordinate(n) {
+  const u = n / (TERRAIN_SIZE / 2);
+  return n * (0.61 + 0.39 * u * u);
+}
 
 export function terrainHeight(x, z) {
   // Long soft dune swells, slightly anisotropic (wind direction), plus fine ripple.
@@ -178,9 +184,9 @@ export function createTerrain() {
   const c = new THREE.Color();
 
   for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i), z = pos.getZ(i);
+    const x = gridCoordinate(pos.getX(i)), z = gridCoordinate(pos.getZ(i));
     const h = terrainHeight(x, z);
-    pos.setY(i, h);
+    pos.setXYZ(i, x, h, z);
     // tint crests lighter, hollows darker; subtle patchiness
     const t = smoothstep(-8, 12, h) + valueNoise2(x * 0.02 + 9, z * 0.02) * 0.15;
     c.copy(low).lerp(base, Math.min(1, Math.max(0, t * 1.4))).lerp(crest, smoothstep(0.55, 1, t));

@@ -12,6 +12,7 @@ import { createPlaya } from './playa.js';
 import { createSky, createNightEnvMap, MOON_DIR } from './sky.js';
 import { FinaleShow } from './show.js';
 import { buildStand } from './stand.js';
+import { batchShelf, setOnShelf } from './shelf.js';
 import { WIND, updateWind, windGust } from './wind.js';
 import { CELL } from './particles.js';
 import { mulberry32, randRange, clamp, smoothstep } from './utils.js';
@@ -832,11 +833,13 @@ export class Restocker {
     this.slots = slots.map((anchor) => ({ anchor, item: null, timer: 0, first: true }));
     this.spawnAnims = [];
     this.update(0);
+    batchShelf(fireworks.scene, this.slots);
   }
 
   notifyTaken(item) {
     for (const s of this.slots) {
       if (s.item === item) {
+        setOnShelf(s, false);
         s.item = null;
         s.timer = 1.4;
       }
@@ -849,6 +852,7 @@ export class Restocker {
         // vacate when the item left, was taken, or was lit in place (a lit
         // item keeps state 'idle' through its fuse — don't restock onto it)
         if (s.item.state !== 'idle' || s.item.isLit || !this.fireworks.items.has(s.item)) {
+          setOnShelf(s, false);
           s.item = null;
           s.timer = 1.4;
         }
@@ -869,7 +873,7 @@ export class Restocker {
         item.root.quaternion.copy(s.anchor.getWorldQuaternion(new THREE.Quaternion()));
         item.slotHome = this;
         s.item = item;
-        if (!s.first) this.spawnAnims.push({ item, t: 0 });
+        if (!s.first) this.spawnAnims.push({ item, slot: s, t: 0 });
         s.first = false;
       }
     }
@@ -878,6 +882,7 @@ export class Restocker {
       a.t += dt * 2.2;
       if (a.t >= 1 || a.item.state !== 'idle' || a.item.isLit) {
         a.item.root.scale.setScalar(1);
+        if (a.slot.item === a.item) setOnShelf(a.slot, true);
         this.spawnAnims.splice(i, 1);
         continue;
       }
