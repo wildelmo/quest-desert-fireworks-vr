@@ -24,6 +24,8 @@ supports Meta Quest, desktop browsers and touch screens.
   at the stand with a torch in reach. Point an empty hand up and squeeze
   either trigger to launch. Hold to sweep out a volley. **A** selects the next
   effect, **X** the previous one and **B** starts or stops the show.
+  Hold the right stick forward to aim a teleport. Twist your wrist to turn
+  the gold arrow, then release the stick to arrive facing that way.
 - **Sandbox** opens the stand on desktop and touch screens. Pick a piece or its
   nameplate, tap a gold ring or an open patch of sand, then tap the placed firework
   to light it. Plant two or more to unlock **Light all**. The camera follows a rising
@@ -110,7 +112,15 @@ The game is a static web page — WebXR needs a **secure (HTTPS) origin**, so ei
 - **Torch flame → fuse** — lights it; the flame is forgiving (a sweep counts), the fuse tip
   brightens as you close in, and your holding hand feels the catch — then a rising burn
   rumble, so *step back or throw*
-- **Left stick** — walk (with a comfort vignette; `?comfort=0` to disable) · **Right stick** — snap turn
+- **Teleport** — push the right stick forward and hold it. Point your controller
+  to move the circle along the sand. Twist your wrist or roll the stick around
+  its edge to choose your arrival direction. Release the stick to jump.
+  A red cross means that spot is blocked. Tap the right trigger to cancel.
+- **Pin the circle** — for a precise turn, tap the right Grip while aiming.
+  The circle stays put while you point where you want to face. Release the
+  stick to arrive. The destination accounts for where you stand in your room.
+- **Left stick** — walk with a comfort vignette. **Right stick sideways** — snap
+  turn by 30°. Use `?comfort=0` to disable the vignette and blink.
 - Booms thump both controllers on the true sound-arrival clock, scaled by how close you
   (unwisely) stood
 
@@ -211,10 +221,10 @@ To audition any recipe without a headset: `node tools/render-sounds.mjs out whoo
 ```sh
 npm ci             # development dependencies only
 npm start          # http://localhost:8080
-npm test           # audio, frame metrics, aiming, loops and trail lifetimes
+npm test           # audio, frame metrics, aiming, loops, trails and teleport math
 npm run test:stage # touch, mouse, keyboard, planting, volleys, exit flag and loop replay
 npm run test:effects # pattern geometry, delayed blooms, trails and emitter cleanup
-npm run test:quest # Quest 3 stereo, both controllers, triggers, grips, sticks and buttons
+npm run test:quest # Quest 3 stereo, controllers, fireworks, locomotion and directed teleport
 npm run test:performance # rendering work, particle lifetimes, stand inventory, XR settings
 npm run test:audio:browser # real Web Audio stress + entire show/sandbox audio render
 node tools/show-test.mjs # cue timing, particle budgets, finale and reset (requires npm start)

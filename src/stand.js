@@ -388,5 +388,6 @@ export function buildStand(scene) {
     batch.castShadow = batch.receiveShadow = !m.transparent && m !== bulb;
     for (const geo of geos) geo.dispose();
   }
-  return { rack, anchors, panels, torchHome, board, lamp, update };
+  const poleBase = rack.localToWorld(new THREE.Vector3(pole, 0, 0.69));
+  return { rack, anchors, panels, torchHome, board, poleBase, lamp, update };
 }

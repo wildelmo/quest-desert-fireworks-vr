@@ -155,6 +155,84 @@ try {
     checks.show = world.show.running;
     await tap(right, 4);
     checks.stop = !world.show.running && world.detonator.armed;
+    // Teleport with a translated headset to catch rig-origin placement bugs.
+    const travel = interactions.teleport;
+    const stick = async (x, y) => {
+      await remote('set_gamepad_state', {
+        device: right,
+        axes: [
+          { index: 0, value: x },
+          { index: 1, value: y },
+        ],
+      });
+      await step();
+    };
+    const head = () => window.__app.camera.getWorldPosition(new THREE.Vector3());
+    const facing = () => window.__app.camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize();
+    const spot = () => hand('right').pointer.getWorldPosition(new THREE.Vector3());
+    const aimAtGround = async (point) => {
+      // Slightly above the spot so the descending arc lands close to it.
+      const origin = spot(),
+        d = origin.distanceTo(point);
+      await lookAt(point.clone().setY(point.y + 0.035 * d * d));
+    };
+    const pose0 = await remote('get_transform', { device: 'headset' });
+    const p0 = pose0.position;
+    await remote('set_transform', {
+      device: 'headset',
+      position: { x: p0.x + 0.28, y: p0.y, z: p0.z + 0.13 },
+    });
+    await step();
+    const homeHead = head();
+    await aimAtGround(world.stand.rack.position);
+    await stick(0, -1);
+    checks.noRackJump = travel.active && !travel.valid && travel.marker?.visible;
+    await stick(0, 0);
+    checks.blockedRelease = !travel.active && head().setY(0).distanceTo(homeHead.clone().setY(0)) < 0.01;
+    await aimAtGround(new THREE.Vector3(2.1, 0, -3.2));
+    await stick(0, -1);
+    checks.arc = travel.active && travel.valid && travel.arc?.visible && travel.marker?.visible;
+    const startYaw = travel.yaw;
+    const poseR = await remote('get_transform', { device: right });
+    const turned = new THREE.Quaternion()
+      .copy(poseR.orientation)
+      .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -0.7));
+    await remote('set_transform', {
+      device: right,
+      orientation: { x: turned.x, y: turned.y, z: turned.z, w: turned.w },
+    });
+    await step();
+    const goal = travel.target.clone();
+    const heading = () => new THREE.Vector3(-Math.sin(travel.yaw), 0, -Math.cos(travel.yaw));
+    const forward = heading();
+    checks.wrist = travel.yaw < startYaw - 0.8 && head().distanceTo(homeHead) < 0.1;
+    await stick(0, 0);
+    checks.arrived = head().setY(0).distanceTo(goal.setY(0)) < 0.06 && facing().dot(forward) > 0.999;
+    checks.released = !travel.active && !travel.arc?.visible && !travel.marker?.visible;
+    const landed = head();
+    await aimAtGround(new THREE.Vector3(0.6, 0, 0));
+    await stick(0, -1);
+    await stick(1, 0);
+    checks.steerWithoutSnap =
+      travel.active && facing().dot(forward) > 0.999 && Math.abs(heading().dot(forward)) < 0.03;
+    await select();
+    await stick(0, 0);
+    checks.cancelJump = !travel.active && head().distanceTo(landed) < 0.05 && !hand('right').held;
+    await stick(0, -1);
+    const pin = travel.target.clone();
+    await tap(right, 1);
+    await lookAt(spot().add(new THREE.Vector3(0, 0, -5)));
+    checks.pinned = travel.pinned && travel.target.distanceTo(pin) < 0.001 && !hand('right').held;
+    await stick(0, 0);
+    checks.pinnedFacing = head().setY(0).distanceTo(pin.setY(0)) < 0.06 && facing().z < -0.999;
+    // A left stick step still works after a pinned arrival.
+    const beforeWalk = head();
+    await remote('set_gamepad_state', { device: left, axes: [{ index: 1, value: -1 }] });
+    await step(3);
+    await remote('set_gamepad_state', { device: left, axes: [{ index: 1, value: 0 }] });
+    await step();
+    checks.walk = head().z < beforeWalk.z - 0.01;
+    console.log('Teleport', JSON.stringify(checks));
     await lookAt(world.exitBoard.getWorldPosition(new THREE.Vector3()));
     checks.flagTargeted = hand('right')._overExit;
     console.log('Flag target', checks.flagTargeted);
@@ -171,7 +249,7 @@ try {
   );
   for (const [name, ok] of Object.entries(result)) assert.equal(ok, true, name);
   assert.deepEqual(errors, []);
-  console.log('PASS: Quest 3 stereo, Touch controls, grabs, show, return to title.');
+  console.log('PASS: Quest 3 stereo, Touch controls, grabs, show, directed teleport and return to title.');
 } finally {
   await browser?.close();
   site.close();

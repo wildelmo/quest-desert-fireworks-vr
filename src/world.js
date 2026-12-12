@@ -925,7 +925,7 @@ function jitteredRockGeo(seed) {
   return geo;
 }
 
-function buildRockField(scene, decals) {
+function buildRockField(scene, decals, obstacles) {
   const rand = mulberry32(2026);
   const kit = rockKit();
   const variants = [kit.geo, jitteredRockGeo(101), jitteredRockGeo(202), jitteredRockGeo(303)];
@@ -969,6 +969,7 @@ function buildRockField(scene, decals) {
         sc.set(s, s * (0.5 + rand() * 0.6), s),
       );
       mesh.setMatrixAt(i, m);
+      if (s > 0.34) obstacles.push({ x, z, radius: s + 0.32 });
       // ground the near stones with soft occlusion; the shader distance-fade
       // replaces the old hard 60 m cutoff
       if (set.ao && r < set.ao) {
@@ -1313,9 +1314,12 @@ export function createWorld(scene, fireworks, pool, audio) {
   // shared ground-decal batch: contact shadows + scorch, ONE draw call
   const decals = new GroundDecals(scene);
 
-  buildRockField(scene, decals);
+  // Static footprints keep destinations clear of props without raycasting
+  // the individual triangles of every instanced boulder on each XR frame.
+  const landingObstacles = [];
+  buildRockField(scene, decals, landingObstacles);
   buildMesas(scene);
-  buildShore(scene);
+  buildShore(scene, landingObstacles);
   buildVegetation(scene);
 
   // -- campsite --
@@ -1339,6 +1343,9 @@ export function createWorld(scene, fireworks, pool, audio) {
   detonator.root.position.set(3.4, terrainHeight(3.4, 0.6), 0.6);
   detonator.root.rotation.y = -1.67; // label toward the campsite
   detonator.layWire(scene);
+  for (const [point, radius] of [[campfire.pos, 0.93], [detonator.root.position, 0.65], [stand.poleBase, 0.47]]) {
+    landingObstacles.push({ x: point.x, z: point.z, radius });
+  }
   decals.addStatic(3.4, 0.6, 0.3, 0.26, 0.45);
   detonator.onFire = () => show.start(detonator.wireCurve);
   show.onEnd = () => detonator.rearm();
@@ -1376,6 +1383,7 @@ export function createWorld(scene, fireworks, pool, audio) {
     show,
     stand,
     detonators: [detonator],
+    landingObstacles,
     exitBoard: stand.board,
     setViewport(fbWidth, fbHeight) {
       sky.setViewport(fbWidth, fbHeight);

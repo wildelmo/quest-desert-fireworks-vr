@@ -5,12 +5,13 @@ import { mergeGeometries } from '../lib/BufferGeometryUtils.js';
 import { mulberry32, fbm2 } from './utils.js';
 import { terrainHeight } from './terrain.js';
 
-export function buildShore(scene) {
+export function buildShore(scene, obstacles) {
   const random = mulberry32(3440);
   const stone = [],
     colors = [],
     c = new THREE.Color();
   function butte(x, z, radius, height, hue) {
+    obstacles.push({ x, z, radius: 2.8 * radius });
     const n = 72,
       prev = [];
     const profile = [
@@ -112,6 +113,7 @@ export function buildShore(scene) {
 
   const parts = [];
   function cactus(x, z, h, rotation) {
+    obstacles.push({ x, z, radius: 0.36 + 0.18 * h });
     const base = terrainHeight(x, z) - 0.08;
     const branch = (coords, r) => {
       const path = new THREE.CatmullRomCurve3(

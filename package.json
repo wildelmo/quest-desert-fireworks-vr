@@ -4,7 +4,7 @@
   "description": "A WebXR fireworks sandbox for Meta Quest 3: a desert at night, a stand full of fireworks, and very big booms.",
   "type": "module",
   "scripts": {
-    "test": "node --test tools/audio-budget.test.mjs tools/frame-metrics.test.mjs tools/conductor.test.mjs",
+    "test": "node --test tools/audio-budget.test.mjs tools/frame-metrics.test.mjs tools/conductor.test.mjs tools/teleport.test.mjs",
     "test:quest": "node tools/quest-test.mjs",
     "test:stage": "node tools/stage-test.mjs",
     "test:effects": "node tools/effects-test.mjs",

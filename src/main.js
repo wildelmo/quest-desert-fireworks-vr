@@ -204,13 +204,13 @@ btnVR.onclick = async () => {
     });
     xrSession.addEventListener('end', () => {
       xrSession = null;
-      floorOffset = floorCheck = 0;
+      interactions.floorOffset = floorCheck = 0;
       resetView();
       attractStart();
     }, { once:true });
     enter();
     utilities.hidden = true;
-    floorOffset = 0;
+    interactions.floorOffset = 0;
     floorCheck = 2;
     await renderer.xr.setSession(xrSession);
   } catch (err) {
@@ -325,7 +325,6 @@ const clock = new THREE.Clock();
 const _headWorld = new THREE.Vector3();
 let firstFrame = true;
 let time = 0;
-let floorOffset = 0;  // rig lift when the runtime lacks a floor reference
 let floorCheck = 0;   // countdown to the one-shot head-height sanity sample
 
 renderer.setAnimationLoop((timestamp) => {
@@ -337,7 +336,7 @@ renderer.setAnimationLoop((timestamp) => {
   // rate-capped so dune-walking reads as gentle swell, not head bob; big
   // jumps (teleports) still snap at full lerp speed.
   camera.getWorldPosition(_headWorld);
-  const targetY = terrainHeight(_headWorld.x, _headWorld.z) + floorOffset;
+  const targetY = terrainHeight(_headWorld.x, _headWorld.z) + interactions.floorOffset;
   let dy = (targetY - player.position.y) * Math.min(1, dt * 12);
   if (Math.abs(targetY - player.position.y) < 2) {
     dy = clamp(dy, -2.2 * dt, 2.2 * dt);
@@ -350,7 +349,7 @@ renderer.setAnimationLoop((timestamp) => {
   // low for a tracked human, lift the rig by a standing eye height.
   if (renderer.xr.isPresenting && floorCheck > 0) {
     floorCheck -= dt;
-    if (floorCheck <= 0 && camera.position.y < 0.5) floorOffset = 1.6;
+    if (floorCheck <= 0 && camera.position.y < 0.5) interactions.floorOffset = 1.6;
   }
 
   world.update(dt, time);

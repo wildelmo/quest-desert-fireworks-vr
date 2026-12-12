@@ -4,7 +4,7 @@
 //          plant at whatever angle you're holding, or let go mid-swing to
 //          throw (release hands the item its hand velocity). Touch the torch
 //          flame to a fuse to light it. Left stick walks (comfort vignette),
-//          right stick snap-turns (blink flash). Haptics run through a small
+//          right stick aims a teleport or snap-turns. Haptics run through a
 //          per-hand mixer: grabs/ignites preempt ambient booms and rumbles.
 // Desktop: WASD + drag to look, E grab/drop, scroll tilts, click plants
 //          or lights, F quick-launches a rocket. Shares the same plant/ignite
@@ -12,6 +12,7 @@
 
 import * as THREE from 'three';
 import { actionFor, canLight, createPads, lightRow, readyCount, pickupPose, place, placeable, pointed, sand } from './sandbox.js';
+import { Teleport } from './teleport.js';
 import { EFFECTS } from './conductor.js';
 import { terrainHeight, terrainNormal } from './terrain.js';
 import { clamp, randRange, randPick } from './utils.js';
@@ -214,6 +215,8 @@ export class Interactions {
     scene.add(this.ghost);
 
     this.hands = []; // XR hands
+    this.floorOffset = 0;
+    this.teleport = new Teleport(this);
     this.desktop = null;
     this.onExit = null; // set by main.js: leave to the menu
     this._glowMax = 0;  // strongest fuseGlow this frame (torch-hand rumble)
@@ -232,6 +235,7 @@ export class Interactions {
     // leaving vr: dump queued haptics and any comfort fade mid-flight
     renderer.xr?.addEventListener?.('sessionend', () => {
       for (const h of this.hands) h.resetFeel?.();
+      this.teleport.cancel();
       comfort.clear();
     });
   }
@@ -401,7 +405,23 @@ export class Interactions {
     }
   }
 
+  onTeleport() {
+    // A discontinuity in tracking space must not turn into a throw.
+    for (const hand of this.hands) {
+      for (const pose of hand._ring) pose.t = -1;
+      hand._throwValid = false;
+    }
+    comfort.snapFlash();
+  }
+
   update(dt, time) {
+    let right;
+    for (const hand of this.hands) {
+      hand.readStick();
+      if (hand.handedness === 'right') right = hand;
+    }
+    this.teleportBusy = this.teleport.update(right, time);
+
     // torch lights fuses wherever it is (held or staked): sweep the flame
     // capsule first so fuseGlow / rumble read this frame's pose
     const torch = this.world.torch;
@@ -435,6 +455,7 @@ export class Interactions {
       this.desktop.update(dt);
       if (this.desktop.held && !this.desktop.held.isTorch) heldForGhost = this.desktop.held;
     }
+    if (this.teleportBusy) heldForGhost = null;
     this.updateGhost(heldForGhost);
     // The rack outline and the glowing sand targets follow the same ray
     // used on click, including when two people-sized hands point at once.
@@ -444,7 +465,7 @@ export class Interactions {
     }
     const aiming = this.hands.some(h=>placeable(h.held)) || placeable(this.desktop?.held);
     for (const pad of this.pads) {
-      pad.visible = !!aiming;
+      pad.visible = !this.teleportBusy && !!aiming;
       if (pad.visible) for (const item of this.fireworks.items) {
         if (item.state === 'planted' && item.root.position.distanceToSquared(pad.position)<0.06) pad.visible=false;
       }
@@ -506,6 +527,7 @@ export class XRHand {
     this.handedness = null;
     this.visual = null;
     this.snapReady = true;
+    this.stick = new THREE.Vector2();
 
     // ring of recent grip poses — release differentiates it into a throw
     this._ring = [];
@@ -545,6 +567,8 @@ export class XRHand {
       }
     });
     this.grip.addEventListener('disconnected', () => {
+      if (this.handedness === 'right') this.ix.teleport.cancel();
+      this.snapReady = false;
       this.gamepad = this._hoverItem = this.landing = null;
       this.painting = this._gripDown = this.triggerHeld = false;
       this._effectDown = this._showDown = this._loopDown = false;
@@ -565,6 +589,11 @@ export class XRHand {
     this.grip.addEventListener('squeezeend', () => this._gripEdge(false));
     // trigger also grabs — friendlier for first-time players
     this.grip.addEventListener('selectstart', () => {
+      if (this.handedness === 'right' && this.ix.teleport.active) {
+        this.ix.teleport.cancel();
+        this.pulse(0.2, 30);
+        return;
+      }
       if (!this.held) this._gripEdge(true,true);
       else if (this._gripDown && this._ray() && placeable(this.held)) {
         place(this.ix,this,sand(this.ix,this.aim.ray));
@@ -765,7 +794,9 @@ export class XRHand {
     this._showDown = show;
     if (this.painting && !this.held && !this.plunger) this._aimLaunch(true);
     const focus = this._hoverItem;
-    const cue = this._overExit ? 'EXIT' : placeable(this.held) ? this.held.design.name : focus ? actionFor(focus) : null;
+    const teleport = right && this.ix.teleport.active ? this.ix.teleport : null;
+    const cue = teleport ? (!teleport.valid ? 'Choose another spot' : teleport.pinned ? 'Point to face' : 'Twist to turn') :
+      this._overExit ? 'EXIT' : placeable(this.held) ? this.held.design.name : focus ? actionFor(focus) : null;
     if (this._displayIndex !== director.index || this._displayMode !== director.mode || this._lastCue !== cue || this._row !== row) {
       this._row = row;
       this._lastCue = cue;
@@ -795,11 +826,12 @@ export class XRHand {
       ctx.fillStyle = 'white';
       ctx.font = '36px sans-serif';
       const action = director.mode === 'idle' ? 'Record' : director.mode === 'recording' ? 'Loop' : 'Stop';
-      const label = this._overExit ? 'Trigger to leave' :
+      const label = teleport ? (teleport.valid ? (teleport.pinned ? 'Release stick to go' : 'Grip pins • Release to go') : 'Trigger cancels') :
+        this._overExit ? 'Trigger to leave' :
         placeable(this.held) ? 'Aim down • Trigger to plant' :
         row ? 'Trigger • '+(right?'A':'X')+'  Light all' : focus ?
         (canLight(focus) ? 'Trigger to light' : 'Grip to take') :
-        right ? 'A  Next     B  Show' : 'X  Back     Y  ' + action;
+        right ? '↑ Travel   A Next   B Show' : 'X  Back     Y  ' + action;
       ctx.fillText(label,256,121,490);
       tex.needsUpdate = true;
       this.tag.position.set(right ? 0.095 : -0.095,0.06,0);
@@ -809,7 +841,7 @@ export class XRHand {
     }
     if (cue) this._displayTime = 1;
     this._displayTime -= dt;
-    this.tag.visible = this._displayTime > 0 && (!this.held || placeable(this.held)) && !this.plunger;
+    this.tag.visible = this._displayTime > 0 && (teleport || !this.held || placeable(this.held)) && !this.plunger;
     this.tag.material.opacity = clamp(this._displayTime*3,0,1);
   }
 
@@ -822,6 +854,10 @@ export class XRHand {
       if (!fromTrigger) {
         if (this._gripDown) return;
         this._gripDown = true;
+        if (this.handedness === 'right' && this.ix.teleport.active) {
+          this.ix.teleport.pin();
+          return;
+        }
       }
       if (!this.held && !this.plunger) this.onSqueeze(fromTrigger);
     } else {
@@ -914,7 +950,7 @@ export class XRHand {
     const aiming=this._ray();
     this.landing=aiming && placeable(this.held) ? sand(this.ix,this.aim.ray) : null;
     this._overExit=false;
-    if (this.held || this.plunger) {
+    if (this.ix.teleportBusy || this.held || this.plunger) {
       if (this.halo) this.halo.visible = false;
       this._hoverItem = null;
       return;
@@ -950,6 +986,14 @@ export class XRHand {
     } else if (this.halo) {
       this.halo.visible = false;
     }
+  }
+
+  readStick() {
+    const axes = this.gamepad?.axes;
+    // WebXR reserves the first two entries for a trackpad. Runtimes
+    // without placeholders may deliver the thumbstick there instead.
+    if (axes?.[2] || axes?.[3]) this.stick.set(axes[2] ?? 0, axes[3] ?? 0);
+    else this.stick.set(axes?.[0] ?? 0, axes?.[1] ?? 0);
   }
 
   update(dt) {
@@ -992,16 +1036,9 @@ export class XRHand {
     this._updateHover();
     this._updateDirector(gp,dt);
 
-    if (!gp.axes) return;
     const ix = this.ix;
-    let ax = gp.axes[2] ?? 0;
-    let ay = gp.axes[3] ?? 0;
-    // some runtimes report the stick on axes 0/1 (2/3 missing or dead)
-    if (ax === 0 && ay === 0 && ((gp.axes[0] ?? 0) !== 0 || (gp.axes[1] ?? 0) !== 0)) {
-      ax = gp.axes[0] ?? 0;
-      ay = gp.axes[1] ?? 0;
-    }
-
+    if (ix.teleportBusy) return;
+    const { x: ax, y: ay } = this.stick;
     if (this.handedness === 'left') {
       // head-relative smooth locomotion
       const mag = Math.min(1, Math.hypot(ax, ay));
@@ -1017,7 +1054,7 @@ export class XRHand {
       }
     } else if (this.handedness === 'right') {
       // snap turn
-      if (Math.abs(ax) > 0.6 && this.snapReady) {
+      if (Math.abs(ax) > 0.6 && Math.abs(ax) > Math.abs(ay) && this.snapReady) {
         this.snapReady = false;
         const angle = -Math.sign(ax) * Math.PI / 6;
         // rotate the rig around the head position so the world doesn't slide
@@ -1029,7 +1066,7 @@ export class XRHand {
         comfort.snapFlash();
         this.pulse(0.25, 30, 1);
         ix.audio.playFlat('tick', { gain: 0.18, rate: 1.5 });
-      } else if (Math.abs(ax) < 0.3) {
+      } else if (this.stick.lengthSq() < 0.25 ** 2) {
         this.snapReady = true;
       }
     }
