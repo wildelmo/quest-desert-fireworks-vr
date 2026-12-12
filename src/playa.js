@@ -35,7 +35,7 @@ export function createPlaya(scene, pool) {
       void main(){
         vec2 p = vPos.xz;
         float shore = length((p - vec2(4.,-45.)) / vec2(76., 39.));
-        // Leave dry ground along the old service track to the fire-wheel.
+        // Leave dry ground at the west end of the shore.
         float track = p.y + 5.5 + 10. * smoothstep(9.,30.,-p.y);
         shore = max(shore, 1. - (p.x - track) * 0.05);
         shore += 0.018 * sin(p.x * 0.41) + 0.012 * sin(dot(p, vec2(0.71,0.4)))

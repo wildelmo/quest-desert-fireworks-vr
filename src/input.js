@@ -6,11 +6,12 @@
 //          flame to a fuse to light it. Left stick walks (comfort vignette),
 //          right stick snap-turns (blink flash). Haptics run through a small
 //          per-hand mixer: grabs/ignites preempt ambient booms and rumbles.
-// Desktop: WASD + pointer-lock mouse, E grab/drop, scroll tilts, click plants
+// Desktop: WASD + drag to look, E grab/drop, scroll tilts, click plants
 //          or lights, F quick-launches a rocket. Shares the same plant/ignite
 //          logic so the whole game is testable without a headset.
 
 import * as THREE from 'three';
+import { actionFor, canLight, createPads, lightRow, readyCount, pickupPose, place, placeable, pointed, sand } from './sandbox.js';
 import { EFFECTS } from './conductor.js';
 import { terrainHeight, terrainNormal } from './terrain.js';
 import { clamp, randRange, randPick } from './utils.js';
@@ -37,15 +38,11 @@ const FLAME_GLOW_RADIUS = 0.32;  // fuse tip warms up on approach (2x light)
 
 // ---------------------------------------------------------------------------
 // comfort overlay: one head-locked quad drives the locomotion vignette and
-// the snap-turn / teleport blink. teleport.js imports this directly so
-// world.js never has to know about it. ?comfort=0 disables the visuals
-// (haptics are not comfort visuals and stay on).
-
+// snap-turn blink. ?comfort=0 disables the visuals.
 const COMFORT_VISUALS = typeof location === 'undefined'
   || new URLSearchParams(location.search).get('comfort') !== '0';
 
 export const comfort = {
-  hands: null,   // set by Interactions: dual-hand arrival thump
   _mesh: null,
   _mat: null,
   _loco: 0,
@@ -102,16 +99,6 @@ export const comfort = {
     this._flash = Math.max(this._flash, 0.85);
     this._hold = Math.max(this._hold, 0.07);
     this._fadeDur = 0.07;
-  },
-
-  /** teleport landed: full blink (the move itself stays synchronous) + arrival thump */
-  teleported() {
-    if (COMFORT_VISUALS) {
-      this._flash = 1;
-      this._hold = 0.12;
-      this._fadeDur = 0.15;
-    }
-    if (this.hands) for (const h of this.hands) h.pulse?.(0.4, 90, 2);
   },
 
   clear() {
@@ -235,9 +222,9 @@ export class Interactions {
     this.torchHome = world.torch.root.position.clone();
     this.torchHomeQuat = world.torch.root.quaternion.clone();
 
-    // comfort overlay rides the camera; teleport.js pokes the same singleton
+    // The comfort overlay rides the camera.
     comfort.bind(camera);
-    comfort.hands = this.hands;
+    this.pads = createPads(scene);
 
     // haptic hook for explosions
     fireworks.onBoom = (pos, size) => this.onBoom(pos, size);
@@ -279,7 +266,11 @@ export class Interactions {
     // a re-grabbed item must not remember its last throw
     item.vel = null;
     item.angVel = null;
-    if (item.slotHome) item.slotHome.notifyTaken(item);
+    if (item.slotHome) {
+      item.slotHome.notifyTaken(item);
+      item.slotHome = null;
+      item.root.scale.setScalar(1);
+    }
     holderObject.attach(item.root);
     item.onGrabbed?.(holderObject, grabPoint); // belts pin the rope point nearest the grab
     this.audio.play('rustle', grabCenter(item, _v1), { gain: 0.7, refDistance: 0.8 });
@@ -361,7 +352,7 @@ export class Interactions {
     let lit = null;
     let glowMax = 0;
     for (const item of this.fireworks.items) {
-      if (item.isLit || item.state === 'active' || item.state === 'spent') {
+      if (item.slotHome || item.isLit || item.state === 'active' || item.state === 'spent') {
         item.fuseGlow = 0;
         continue;
       }
@@ -445,6 +436,28 @@ export class Interactions {
       if (this.desktop.held && !this.desktop.held.isTorch) heldForGhost = this.desktop.held;
     }
     this.updateGhost(heldForGhost);
+    // The rack outline and the glowing sand targets follow the same ray
+    // used on click, including when two people-sized hands point at once.
+    for (const { anchor, item } of this.world.restocker.slots) {
+      const selected = item && (this.hands.some(h=>h._hoverItem===item) || this.desktop?.focus===item);
+      anchor.userData.select(!!selected);
+    }
+    const aiming = this.hands.some(h=>placeable(h.held)) || placeable(this.desktop?.held);
+    for (const pad of this.pads) {
+      pad.visible = !!aiming;
+      if (pad.visible) for (const item of this.fireworks.items) {
+        if (item.state === 'planted' && item.root.position.distanceToSquared(pad.position)<0.06) pad.visible=false;
+      }
+    }
+    if (placeable(heldForGhost)) {
+      const target = heldForGhost.holder?.landing;
+      if (target) {
+        this.ghost.position.copy(target);
+        this.ghost.position.y += 0.05;
+        this.ghostMat.color.setHex(0x8cffd3);
+        this.ghostMat.opacity = 0.95;
+      } else if (heldForGhost.holder === this.desktop) this.ghost.visible=false;
+    }
 
     comfort.update(dt);
   }
@@ -482,6 +495,7 @@ export class XRHand {
     const { renderer } = interactions;
     // The pointer pose is independent of the grip (and differs between
     // Touch generations). Never infer aim from the plastic model.
+    this.aim = new THREE.Raycaster();
     this.pointer = renderer.xr.getController(index);
     interactions.player.add(this.pointer);
     this.grip = renderer.xr.getControllerGrip(index);
@@ -531,7 +545,7 @@ export class XRHand {
       }
     });
     this.grip.addEventListener('disconnected', () => {
-      this.gamepad = null;
+      this.gamepad = this._hoverItem = this.landing = null;
       this.painting = this._gripDown = this.triggerHeld = false;
       this._effectDown = this._showDown = this._loopDown = false;
       if (this.tag) this.tag.visible = false;
@@ -550,7 +564,12 @@ export class XRHand {
     this.grip.addEventListener('squeezestart', () => this._gripEdge(true));
     this.grip.addEventListener('squeezeend', () => this._gripEdge(false));
     // trigger also grabs — friendlier for first-time players
-    this.grip.addEventListener('selectstart', () => { if (!this.held) this._gripEdge(true, true); });
+    this.grip.addEventListener('selectstart', () => {
+      if (!this.held) this._gripEdge(true,true);
+      else if (this._gripDown && this._ray() && placeable(this.held)) {
+        place(this.ix,this,sand(this.ix,this.aim.ray));
+      }
+    });
     this.grip.addEventListener('selectend', () => {
       this.painting = false;
       if (this.triggerHeld) this._gripEdge(false, true);
@@ -634,26 +653,28 @@ export class XRHand {
     return d >= holder.grip.getWorldPosition(_v2).distanceTo(gripPos) * 0.6;
   }
 
+  _ray() {
+    if (!this.pointer.visible) return false;
+    this.pointer.getWorldPosition(this.aim.ray.origin);
+    this.pointer.getWorldDirection(this.aim.ray.direction).negate();
+    return true;
+  }
+
   onSqueeze(fromTrigger = false) {
     if (this.held || this.plunger) return;
     const gripPos = this.grip.getWorldPosition(_v1);
 
-    // grabbing the EXIT sign board leaves the game
-    const exitBoard = this.ix.world.exitBoard;
-    if (exitBoard && exitBoard.getWorldPosition(_v2).distanceTo(gripPos) < 0.3) {
-      this.pulse(0.5, 80, 2);
+    const target = this._ray() ? pointed(this.ix,this.aim) : null;
+    if ((fromTrigger && target?.exit) ||
+        this.ix.world.exitBoard.getWorldPosition(_v2).distanceTo(gripPos) < 0.32) {
+      this.pulse(0.5,80,2);
       this.ix.onExit?.();
       return;
     }
-
-    // teleport wayposts: grabbing the glowing ring rides it
-    for (const tp of this.ix.world.teleporters ?? []) {
-      if (tp.ringWorldPos(_v2).distanceTo(gripPos) < 0.32) {
-        if (tp.use(this.ix.player, this.ix.camera)) this.pulse(0.8, 140, 2);
-        return;
-      }
+    if (fromTrigger && canLight(target?.item)) {
+      if (target.item.ignite()) this.pulse(0.65,95,2);
+      return;
     }
-
     let best = null, bestD = GRAB_RADIUS;
     for (const item of this.ix.grabbables()) {
       const d = grabDistance(item, gripPos);
@@ -676,6 +697,8 @@ export class XRHand {
       }
     }
 
+    const distant = !best && target?.item;
+    if (distant) best = target.item;
     if (best) {
       // hand-to-hand pass: the donor feels it leave, the paper rustles
       for (const h of this.ix.hands) {
@@ -689,6 +712,7 @@ export class XRHand {
       }
       if (this.ix.grab(best, this.grip, this, _v3.copy(gripPos))) {
         this.held = best;
+        if (distant) pickupPose(best, this.grip);
         this.triggerHeld = fromTrigger;
         this.pulse(0.35, 45, 2);
       }
@@ -720,7 +744,11 @@ export class XRHand {
     const change = !!gp.buttons?.[4]?.pressed;
     const loop = !right && !!gp.buttons?.[5]?.pressed;
     const show = right && !!gp.buttons?.[5]?.pressed;
-    if (change && !this._effectDown) {
+    const row = canLight(this._hoverItem) && this._hoverItem.state==='planted' && readyCount(this.ix)>1;
+    if (change && !this._effectDown && row) {
+      lightRow(this.ix,item=>item.ignite());
+      this.pulse(0.5,85);
+    } else if (change && !this._effectDown) {
       director.index = (director.index + (right ? 1 : EFFECTS.length-1)) % EFFECTS.length;
       this.pulse(0.22,30);
     }
@@ -736,7 +764,11 @@ export class XRHand {
     this._effectDown = change;
     this._showDown = show;
     if (this.painting && !this.held && !this.plunger) this._aimLaunch(true);
-    if (this._displayIndex !== director.index || this._displayMode !== director.mode) {
+    const focus = this._hoverItem;
+    const cue = this._overExit ? 'EXIT' : placeable(this.held) ? this.held.design.name : focus ? actionFor(focus) : null;
+    if (this._displayIndex !== director.index || this._displayMode !== director.mode || this._lastCue !== cue || this._row !== row) {
+      this._row = row;
+      this._lastCue = cue;
       if (!this.tag) {
         const canvas = document.createElement('canvas');
         canvas.width = 512;
@@ -759,19 +791,25 @@ export class XRHand {
       ctx.textAlign = 'center';
       ctx.fillStyle = '#ffdb99';
       ctx.font = 'bold 54px sans-serif';
-      ctx.fillText(effect.name,256,65);
+      ctx.fillText(cue || effect.name,256,65,490);
       ctx.fillStyle = 'white';
       ctx.font = '36px sans-serif';
       const action = director.mode === 'idle' ? 'Record' : director.mode === 'recording' ? 'Loop' : 'Stop';
-      ctx.fillText(right ? 'A  Next     B  Show' : 'X  Back     Y  ' + action,256,121);
+      const label = this._overExit ? 'Trigger to leave' :
+        placeable(this.held) ? 'Aim down • Trigger to plant' :
+        row ? 'Trigger • '+(right?'A':'X')+'  Light all' : focus ?
+        (canLight(focus) ? 'Trigger to light' : 'Grip to take') :
+        right ? 'A  Next     B  Show' : 'X  Back     Y  ' + action;
+      ctx.fillText(label,256,121,490);
       tex.needsUpdate = true;
       this.tag.position.set(right ? 0.095 : -0.095,0.06,0);
       this._displayTime = this._displayIndex === -1 ? 7 : 2.4;
       this._displayIndex = director.index;
       this._displayMode = director.mode;
     }
+    if (cue) this._displayTime = 1;
     this._displayTime -= dt;
-    this.tag.visible = this._displayTime > 0 && !this.held && !this.plunger;
+    this.tag.visible = this._displayTime > 0 && (!this.held || placeable(this.held)) && !this.plunger;
     this.tag.material.opacity = clamp(this._displayTime*3,0,1);
   }
 
@@ -873,6 +911,9 @@ export class XRHand {
   // per-frame reach preview: the same candidate query onSqueeze runs, a bit
   // wider — halo at the grab point, tick when the candidate changes
   _updateHover() {
+    const aiming=this._ray();
+    this.landing=aiming && placeable(this.held) ? sand(this.ix,this.aim.ray) : null;
+    this._overExit=false;
     if (this.held || this.plunger) {
       if (this.halo) this.halo.visible = false;
       this._hoverItem = null;
@@ -887,11 +928,19 @@ export class XRHand {
       best = item; bestD = d;
       this._hoverPt.copy(_v4);
     }
+    const target=aiming ? pointed(this.ix,this.aim) : null;
+    this._overExit=!!target?.exit;
+    if (!best && target?.item) {
+      best=target.item;
+      bestD=0.04;
+      this._hoverPt.copy(target.point);
+    }
     if (best !== this._hoverItem) {
       if (best) this.pulse(0.12, 12, 1);
       this._hoverItem = best;
     }
-    if (best) {
+    if (best || this._overExit) {
+      if (this._overExit) this._hoverPt.copy(target.point);
       this._ensureHalo();
       const k = 1 - bestD / HOVER_RADIUS;
       this.halo.visible = true;
@@ -940,8 +989,8 @@ export class XRHand {
       else if (v < 0.25 && this._gripDown) this._gripEdge(false);
     }
 
-    this._updateDirector(gp,dt);
     this._updateHover();
+    this._updateDirector(gp,dt);
 
     if (!gp.axes) return;
     const ix = this.ix;
@@ -988,244 +1037,195 @@ export class XRHand {
 }
 
 // ---------------------------------------------------------------------------
-// Desktop fallback
-
+// Desktop and touch share a world ray. A drag looks around and a tap
+// interacts with the object under the finger, independent of pointer lock.
 export class DesktopControls {
-  constructor(interactions) {
-    this.ix = interactions;
+  constructor(ix) {
+    this.ix = ix;
     this.enabled = false;
-    this.yaw = 0;
-    this.pitch = 0;
+    this.yaw = this.pitch = this.tilt = 0;
     this.keys = new Set();
     this.held = null;
-    this.tilt = 0; // planting tilt, radians from vertical
     this.raycaster = new THREE.Raycaster();
+    this.cursor = new THREE.Vector2();
     this.handAnchor = new THREE.Object3D();
-    this.handAnchor.position.set(0.32, -0.28, -0.65);
-    interactions.camera.add(this.handAnchor);
-    this.hud = document.getElementById('hud');
-    this.reticle = document.getElementById('reticle');
-
+    ix.camera.add(this.handAnchor);
+    this.hud = document.querySelector('#hud');
+    this.panel = document.querySelector('#camp-ui');
+    this.volley = document.querySelector('#light-row');
+    this.canvas = ix.renderer.domElement;
+    document.querySelector('#camp-exit').onclick = () => ix.onExit();
+    document.querySelector('#face-stand').onclick = () => this.faceStand();
+    this.volley.onclick = () => this.lightRow();
     document.addEventListener('keydown', (e) => {
       if (!this.enabled) return;
-      // when some OTHER element owns the pointer lock the game isn't the
-      // focus — don't buffer walks it can never key-up
-      if (document.pointerLockElement
-        && document.pointerLockElement !== this.ix.renderer.domElement) return;
       this.keys.add(e.code);
+      if (e.repeat) return;
       if (e.code === 'KeyE') this.toggleGrab();
       if (e.code === 'KeyF') this.quickRocket();
+      if (e.code === 'KeyR') this.faceStand();
+      if (e.code === 'KeyL') this.lightRow();
+      if (e.code === 'Escape') ix.onExit();
     });
     document.addEventListener('keyup', (e) => this.keys.delete(e.code));
-    // stuck-walk bug: blur / lock-exit eats the keyup, so drop everything
-    window.addEventListener('blur', () => { this.keys.clear(); this.drag = null; });
-    document.addEventListener('pointerlockchange', () => {
+    const reset = () => {
+      this.keys.clear();
       this.drag = null;
-      if (document.pointerLockElement !== this.ix.renderer.domElement) this.keys.clear();
-    });
-    // Embedded browsers can disallow pointer lock. Keep camp playable by
-    // dragging to look around, with a stationary click for the reticle.
-    document.addEventListener('pointerlockerror', () => { this.dragLook = true; });
-    document.addEventListener('mousemove', (e) => {
-      if (!this.enabled) return;
-      if (document.pointerLockElement !== this.ix.renderer.domElement) {
-        if (!this.drag) return;
-        this.drag.distance += Math.abs(e.movementX) + Math.abs(e.movementY);
-      }
-      this.yaw -= e.movementX * 0.0022;
-      this.pitch = clamp(this.pitch - e.movementY * 0.0022, -1.45, 1.45);
-    });
-    document.addEventListener('mousedown', (e) => {
+    };
+    window.addEventListener('blur', reset);
+    const aim = (e) => {
+      this.hasPointer = true;
+      this.cursor.set((2 * e.clientX) / innerWidth - 1, 1 - (2 * e.clientY) / innerHeight);
+    };
+    this.canvas.addEventListener('pointerdown', (e) => {
       if (!this.enabled || e.button !== 0) return;
-      if (document.pointerLockElement === this.ix.renderer.domElement) this.primaryAction();
-      else if (this.dragLook) this.drag = { distance: 0 };
-      else this.lockMouse();
+      this.canvas.setPointerCapture(e.pointerId);
+      this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
+      aim(e);
     });
-    document.addEventListener('mouseup', e => {
-      if (e.button !== 0 || !this.drag) return;
-      if (this.enabled && this.drag.distance < 4) this.primaryAction();
+    this.canvas.addEventListener('pointermove', (e) => {
+      if (!this.enabled) return;
+      aim(e);
+      const drag = this.drag;
+      if (!drag || drag.id !== e.pointerId) return;
+      const dx = e.clientX - drag.x,
+        dy = e.clientY - drag.y;
+      if (!drag.moved && Math.hypot(dx, dy) < 5) return;
+      drag.moved = true;
+      this.atStand = false;
+      this.follow = null;
+      this.yaw -= dx * 0.0048;
+      this.pitch = clamp(this.pitch - dy * 0.0048, -1.5, 1.53);
+      drag.x = e.clientX;
+      drag.y = e.clientY;
+    });
+    this.canvas.addEventListener('pointerup', (e) => {
+      if (this.drag?.id !== e.pointerId) return;
+      const clicked = !this.drag.moved;
       this.drag = null;
+      aim(e);
+      if (this.enabled && clicked) this.primaryAction();
     });
-    document.addEventListener('wheel', (e) => {
-      if (!this.enabled || !this.held || this.held.isTorch) return;
-      this.tilt = clamp(this.tilt + Math.sign(e.deltaY) * 0.09, -1.1, 1.1);
+    this.canvas.addEventListener('pointercancel', reset);
+    this.canvas.addEventListener('lostpointercapture', reset);
+    this.canvas.addEventListener('wheel', (e) => {
+      if (this.enabled && placeable(this.held))
+        this.tilt = clamp(this.tilt + Math.sign(e.deltaY) * 0.08, -0.9, 0.9);
     });
   }
 
-  async lockMouse() {
-    try {
-      await this.ix.renderer.domElement.requestPointerLock();
-    } catch {
-      this.dragLook = true;
-    }
+  faceStand() {
+    this.follow = null;
+    // Keep both the shelf and planting area in reach when the screen
+    // narrows. Back away along the view heading, including on tablets.
+    const { camera, player } = this.ix;
+    camera.fov = 74 + 14 * clamp((1.45 - camera.aspect) / 0.65, 0, 1);
+    camera.updateProjectionMatrix();
+    const extent = camera.aspect * Math.tan((camera.fov * Math.PI) / 360);
+    const back = clamp((1 / extent - 0.82) * 2.25, 0, 3.7);
+    this.pitch = -0.204 + 0.03 * back;
+    this.yaw = 0.358 - 0.035 * back;
+    player.position.set(-0.7 + 0.27 * back, 0, 0.2 + back);
+    this.cursor.set(0, 0);
+    this.atStand = true;
+    this.positionHand();
+    this.hasPointer = false;
+    this.syncView();
   }
-
+  positionHand() {
+    const { camera } = this.ix;
+    const span = camera.aspect * 0.85 * Math.tan((camera.fov * Math.PI) / 360);
+    this.handAnchor.position.set(-Math.min(span * 0.64, 0.66), -0.29, -0.85);
+    this.handAnchor.rotation.y = Math.atan2(-this.handAnchor.position.x, 0.85);
+  }
+  syncView() {
+    const { player, camera } = this.ix;
+    player.rotation.y = this.yaw;
+    camera.rotation.set(this.pitch, 0, 0, 'YXZ');
+    player.updateMatrixWorld();
+  }
   enable() {
     this.enabled = true;
-    this.reticle.style.display = 'block';
+    this.panel.hidden = false;
     this.hud.style.display = 'block';
+    this.faceStand();
   }
-
+  resize() {
+    if (this.atStand) this.faceStand();
+    else this.positionHand();
+  }
   disable() {
-    this.drag = null;
     this.enabled = false;
-    this.reticle.style.display = 'none';
-    this.hud.style.display = 'none';
+    this.ix.rowSequence = (this.ix.rowSequence ?? 0) + 1;
+    this.drag = this.focus = this.landing = this.follow = null;
     this.keys.clear();
+    this.panel.hidden = true;
+    this.canvas.style.cursor = '';
+    this.hud.style.display = 'none';
   }
-
-  aimingAtExit() {
-    const board = this.ix.world.exitBoard;
-    if (!board) return false;
-    this.raycaster.setFromCamera({ x: 0, y: 0 }, this.ix.camera);
-    const hit = this.raycaster.intersectObject(board, false);
-    return hit.length > 0 && hit[0].distance < 4;
-  }
-
-  /** The teleport ring the crosshair rests on (anywhere on its sign/post). */
-  aimedTeleporter() {
-    this.raycaster.setFromCamera({ x: 0, y: 0 }, this.ix.camera);
-    for (const tp of this.ix.world.teleporters ?? []) {
-      const hit = this.raycaster.intersectObject(tp.aimRoot, true);
-      if (hit.length > 0 && hit[0].distance < 4.5) return tp;
+  target() {
+    this.raycaster.setFromCamera(this.cursor, this.ix.camera);
+    const pick = pointed(this.ix, this.raycaster);
+    if (pick) return pick;
+    for (const det of this.ix.world.detonators) {
+      const hit = this.raycaster.intersectObject(det.root, true)[0];
+      if (hit && hit.distance < 5) return { det };
     }
     return null;
   }
-
-  /** The detonator box the crosshair rests on, with its aim distance. */
-  aimedDetonator() {
-    for (const det of this.ix.world.detonators ?? []) {
-      const d = det.aimDistance(this.raycaster, this.ix.camera);
-      if (d != null) return { det, distance: d };
-    }
-    return null;
-  }
-
-  pulse() { /* no haptics on desktop */ }
-
-  aimHit() {
-    this.raycaster.setFromCamera({ x: 0, y: 0 }, this.ix.camera);
-    const targets = [];
-    for (const item of this.ix.grabbables()) targets.push(item.root);
-    const hits = this.raycaster.intersectObjects(targets, true);
-    for (const h of hits) {
-      let o = h.object;
-      while (o && !o.userData.item) o = o.parent;
-      if (o && h.distance < 3.6) return { item: o.userData.item, point: h.point, distance: h.distance };
-    }
-    // terrain fallback: march the ray
-    const origin = this.raycaster.ray.origin, dir = this.raycaster.ray.direction;
-    for (let t = 0.5; t < 14; t += 0.25) {
-      _v1.copy(origin).addScaledVector(dir, t);
-      if (_v1.y <= terrainHeight(_v1.x, _v1.z)) {
-        _v1.y = terrainHeight(_v1.x, _v1.z);
-        return { item: null, point: _v1.clone(), distance: t };
-      }
-    }
-    return null;
-  }
-
-  toggleGrab() {
+  toggleGrab(hit) {
     if (this.held) {
       const item = this.held;
-      const r = this.ix.release(item);
-      // dropped items inherit the look direction at walking-toss speed and
-      // tumble forward instead of falling stiffly out of frame
-      if (r === 'dropped' && !item.isTorch) {
-        _v2.set(0, 0, -1).applyQuaternion(this.ix.camera.getWorldQuaternion(_q1));
-        item.vel = (item.vel ?? new THREE.Vector3()).copy(_v2).multiplyScalar(2.0);
-        _v3.crossVectors(_v2, UP);
-        if (_v3.lengthSq() < 1e-4) _v3.copy(RIGHT);
-        item.angVel = (item.angVel ?? new THREE.Vector3()).copy(_v3.normalize()).multiplyScalar(3.0);
+      const result = this.ix.release(item);
+      if (result === 'dropped' && !item.isTorch) {
+        item.vel = this.ix.camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(2);
+        item.angVel = new THREE.Vector3().crossVectors(item.vel, UP).normalize().multiplyScalar(3);
       }
       this.held = null;
       this.tilt = 0;
-      return r;
+      return result;
     }
-    const hit = this.aimHit();
-    if (hit?.item) {
-      if (this.ix.grab(hit.item, this.handAnchor, this, hit.point)) {
-        this.held = hit.item;
-        hit.item.root.position.set(0, hit.item.isTorch ? -0.25 : -(hit.item.grabY ?? 0.1), 0);
-        hit.item.root.quaternion.identity();
-      }
+    hit ??= this.target();
+    if (hit?.item && this.ix.grab(hit.item, this.handAnchor, this, hit.point)) {
+      this.held = hit.item;
+      const h = this.held.type?.kind === 'rocket' ? this.held.grabY - 0.055 : this.held.grabY;
+      this.held.root.position.set(0, -h, 0);
+      this.held.root.quaternion.identity();
+      this.follow = null;
     }
-    return null;
   }
-
   primaryAction() {
-    const ix = this.ix;
-    if (!this.held && this.aimingAtExit()) {
-      ix.onExit?.();
+    const hit = this.target();
+    if (hit?.exit) {
+      this.ix.onExit();
       return;
     }
-    // teleport wayposts: click one empty-handed to ride its ring
+    if (!this.held && hit?.det) {
+      hit.det.autoPlunge();
+      return;
+    }
+    if (canLight(hit?.item) && (!this.held || this.held.isTorch)) {
+      this.light(hit.item);
+      return;
+    }
     if (!this.held) {
-      const tp = this.aimedTeleporter();
-      if (tp) {
-        tp.use(ix.player, ix.camera, (d) => { this.yaw += d; });
-        return;
-      }
-    }
-    // a detonator: click it and the handle throws itself — unless an
-    // item is lying in front of it, in which case the click-grab wins
-    if (!this.held) {
-      const aimed = this.aimedDetonator();
-      if (aimed) {
-        const hit = this.aimHit();
-        if (!(hit?.item && hit.distance < aimed.distance)) {
-          aimed.det.autoPlunge();
-          return;
-        }
-      }
-    }
-    if (this.held && !this.held.isTorch) {
-      // a rocket already firing in your grip can't be click-planted across
-      // the sand — letting go (E) is the launch
-      if (this.held.state === 'active' && this.held.type.kind === 'rocket') return;
-      // a belt can't teleport-plant either: clicking just lets it drop here
-      if (this.held.type.kind === 'belt') { this.toggleGrab(); return; }
-      // plant at the aimed ground point with the current tilt
-      const hit = this.aimHit();
-      if (hit && !hit.item && hit.distance < 8) {
-        const item = this.held;
-        this.held = null;
-        item.holder = null;
-        ix.scene.attach(item.root);
-        item.root.position.copy(hit.point);
-        // tilt away from the camera's yaw so "up + toward where you look"
-        const q = new THREE.Quaternion().setFromAxisAngle(
-          _v1.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw)).normalize(),
-          -this.tilt,
-        );
-        item.root.quaternion.copy(q);
-        // an active fountain/candle set down keeps its state; never overwrite
-        if (item.state !== 'active' && item.state !== 'spent') item.state = 'planted';
-        ix.audio.play('crunch', hit.point, { gain: 0.9, refDistance: 1.2 });
-        this.tilt = 0;
-      }
+      this.toggleGrab(hit);
       return;
     }
-    if (this.held?.isTorch) {
-      // light whatever fuse we're aiming at (generous reach on desktop)
-      let best = null, bestD = 2.6;
-      const camPos = ix.camera.getWorldPosition(_v1);
-      this.raycaster.setFromCamera({ x: 0, y: 0 }, ix.camera);
-      for (const item of ix.fireworks.items) {
-        if (item.isLit || item.state === 'active' || item.state === 'spent') continue;
-        const fuse = item.fuseWorldPos(_v2);
-        const t = _v3.copy(fuse).sub(camPos).dot(this.raycaster.ray.direction);
-        if (t < 0.2 || t > 3.5) continue;
-        const along = _v3.copy(this.raycaster.ray.origin).addScaledVector(this.raycaster.ray.direction, t);
-        const off = along.distanceTo(fuse);
-        if (off < 0.35 && t < bestD) { best = item; bestD = t; }
-      }
-      // if it catches in someone's grip, that hand feels it
-      if (best?.ignite()) best.holder?.pulse?.(0.9, 140, 2);
+    if (!placeable(this.held)) {
+      this.toggleGrab();
       return;
     }
-    // empty hand: click also grabs, for convenience
-    this.toggleGrab();
+    if (place(this.ix, this, sand(this.ix, this.raycaster.ray), this.tilt, this.yaw)) this.tilt = 0;
+  }
+  light(item) {
+    if (!item.ignite()) return;
+    if (item.type.kind === 'rocket' || item.type.kind === 'cake') {
+      this.follow = { item, until: this.ix.fireworks.time + item.type.fuseTime + 9 };
+    }
+  }
+  lightRow() {
+    lightRow(this.ix, (item) => this.light(item));
   }
 
   quickRocket() {
@@ -1235,11 +1235,17 @@ export class DesktopControls {
     const ix = this.ix;
     const dir = _v1.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
     const pos = ix.player.position.clone().addScaledVector(dir, randRange(4.5, 8));
-    pos.x += randRange(-2, 2); pos.z += randRange(-2, 2);
+    pos.x += randRange(-2, 2);
+    pos.z += randRange(-2, 2);
     pos.y = terrainHeight(pos.x, pos.z);
-    const item = ix.fireworks.createItem(randPick(['rocketSmall', 'rocketMed', 'rocketLarge', 'rocketGrand', 'cake']));
+    const item = ix.fireworks.createItem(
+      randPick(['rocketSmall', 'rocketMed', 'rocketLarge', 'rocketGrand', 'cake'])
+    );
     item.root.position.copy(pos);
-    item.root.rotateOnWorldAxis(_v2.set(randRange(-1, 1), 0, randRange(-1, 1)).normalize(), randRange(0, 0.25));
+    item.root.rotateOnWorldAxis(
+      _v2.set(randRange(-1, 1), 0, randRange(-1, 1)).normalize(),
+      randRange(0, 0.25)
+    );
     item.state = 'planted';
     item.ignite();
   }
@@ -1247,48 +1253,56 @@ export class DesktopControls {
   update(dt) {
     if (!this.enabled) return;
     const ix = this.ix;
-    ix.player.rotation.y = this.yaw;
-    ix.camera.rotation.set(this.pitch, 0, 0, 'YXZ');
-    this._qrCd = Math.max(0, (this._qrCd ?? 0) - dt);
-
-    // the scroll tilt is live on the held item, not just a number in the hud
-    // (belts drape and active rockets are pinned — leave those alone)
-    const held = this.held;
-    if (held && !held.isTorch && held.type?.kind !== 'belt' && held.state !== 'active') {
-      held.root.quaternion.setFromAxisAngle(RIGHT, -this.tilt);
-    }
-
-    const speed = this.keys.has('ShiftLeft') ? 7 : 3.4;
-    _v1.set(0, 0, 0);
-    if (this.keys.has('KeyW')) _v1.z -= 1;
-    if (this.keys.has('KeyS')) _v1.z += 1;
-    if (this.keys.has('KeyA')) _v1.x -= 1;
-    if (this.keys.has('KeyD')) _v1.x += 1;
-    if (_v1.lengthSq() > 0) {
-      _v1.normalize().applyAxisAngle(UP, this.yaw);
-      ix.player.position.addScaledVector(_v1, speed * dt);
-    }
-
-    // hud hint (throttled — aimHit raycasts and samples terrain)
-    this._hudTimer = (this._hudTimer ?? 0) - dt;
-    if (this.hud && this._hudTimer <= 0) {
-      this._hudTimer = 0.15;
-      let msg;
-      if (this.held?.isTorch) msg = '🔥 Click a fuse to light it · E to drop the torch';
-      else if (this.held?.state === 'active' && this.held.type.kind === 'rocket') msg = `${this.held.type.label} — motor burning! E to let it fly`;
-      else if (this.held?.type?.kind === 'belt') msg = `${this.held.type.label} — light the dangling end, then click/E to toss it`;
-      else if (this.held) msg = `${this.held.type.label} — click the sand to plant · scroll to tilt (${Math.round(this.tilt * 57)}°) · E to drop`;
-      else if (this.aimedTeleporter()) msg = `✨ ${this.aimedTeleporter().hint}`;
-      else if (this.aimingAtExit()) msg = 'Click — exit to menu';
-      else if (this.aimedDetonator()) {
-        const det = this.aimedDetonator().det;
-        msg = det.armed ? det.hintArmed : det.hintBusy;
-      } else {
-        const hit = this.aimHit();
-        if (hit?.item) msg = hit.item.isTorch ? 'E — take the torch' : `E — grab ${hit.item.type.label}`;
-        else msg = (this.dragLook ? 'Drag to look · ' : '') + 'E — grab · F — quick rocket · M — menu';
+    if (this.follow) {
+      const { item, until } = this.follow;
+      if (ix.fireworks.time > until) {
+        this.follow = null;
+      } else if (item.state === 'active' && ix.fireworks.items.has(item)) {
+        this.atStand = false;
+        // Desktop spectator only. The headset always stays under head tracking.
+        const d = _v1.copy(item.root.position).sub(ix.camera.getWorldPosition(_v2));
+        const elev = Math.atan2(d.y + 0.8, Math.hypot(d.x, d.z));
+        const pitch = item.type.kind === 'cake' ? 1.23 : Math.max(-0.13, elev);
+        const turn = Math.atan2(-d.x, -d.z) - this.yaw;
+        const k = 1 - Math.exp(-dt * 5);
+        this.pitch += (pitch - this.pitch) * k;
+        if (elev < 1.35) this.yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * k;
       }
-      if (msg !== this._lastMsg) { this.hud.textContent = msg; this._lastMsg = msg; }
     }
+    this._qrCd = Math.max(0, (this._qrCd ?? 0) - dt);
+    if (placeable(this.held)) this.held.root.quaternion.setFromAxisAngle(RIGHT, -this.tilt);
+    const speed = this.keys.has('ShiftLeft') ? 7 : 3.4;
+    _v1.set(
+      Number(this.keys.has('KeyD')) - Number(this.keys.has('KeyA')),
+      0,
+      Number(this.keys.has('KeyS')) - Number(this.keys.has('KeyW'))
+    );
+    if (_v1.lengthSq() > 0) {
+      this.follow = null;
+      this.atStand = false;
+      ix.player.position.addScaledVector(_v1.normalize().applyAxisAngle(UP, this.yaw), speed * dt);
+    }
+    this.syncView();
+    const hit = this.hasPointer ? this.target() : null;
+    this.focus = this.held ? null : hit?.item;
+    this.landing = this.hasPointer && placeable(this.held) ? sand(ix, this.raycaster.ray) : null;
+    this.canvas.style.cursor = this.drag?.moved ? 'grabbing' : hit || this.landing ? 'pointer' : 'grab';
+    const count = readyCount(ix);
+    this.volley.hidden = count < 2;
+    let msg = 'Choose a firework · Drag to look around';
+    if (hit?.exit) msg = 'Exit to menu';
+    else if (this.held?.isTorch) msg = 'Torch · Touch a fuse or tap a firework';
+    else if (this.held?.beltPts) msg = 'Crackers · Tap to toss, then tap to light';
+    else if (this.held) msg = this.held.design.name + ' · Tap a gold ring or the sand to plant';
+    else if (hit?.item)
+      msg = hit.item.isLit
+        ? actionFor(hit.item)
+        : canLight(hit.item)
+          ? 'Tap to light ' + hit.item.design.name
+          : 'Take ' + actionFor(hit.item);
+    else if (hit?.det) msg = hit.det.armed ? 'Start the show' : 'Show in progress';
+    else if (this.follow) msg = 'Following the launch · Drag to take control';
+    else if (count) msg = 'Tap a planted firework to light it';
+    if (this.hud.textContent !== msg) this.hud.textContent = msg;
   }
 }

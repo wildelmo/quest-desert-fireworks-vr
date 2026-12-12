@@ -186,7 +186,6 @@ try {
         item.state = 'planted';
         fireworks.activate(item);
       }
-      world.colossus.ignite();
       for (const pattern of ['dragoneggs', 'thousandbloom', 'crackle', 'multibreak']) {
         fireworks.burst(new THREE.Vector3(0, 45, -60), { pattern, size: 0.8, palette: PALETTES[0], sound: 'big' });
       }

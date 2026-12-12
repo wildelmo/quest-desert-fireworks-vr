@@ -1,7 +1,7 @@
 // World assembly: lighting, terrain, sky, and the little campsite you play
-// from — a supply crate that never runs dry, a torch to light fuses with,
-// a campfire, an instruction sign, rocks, mesas and scrub. Also owns the
-// crate restocker, the shared ground-decal batch (contact shadows + burn
+// from — a self-restocking stand, a torch to light fuses with,
+// a campfire, an exit flag, rocks, mesas and scrub. Also owns the
+// stand restocker, the shared ground-decal batch (contact shadows + burn
 // scorch), and the ambient life that keeps the desert breathing between
 // bursts: wind-blown dust, moths at the flames, shooting stars via sky.js.
 
@@ -11,8 +11,7 @@ import { buildShore } from './shore.js';
 import { createPlaya } from './playa.js';
 import { createSky, createNightEnvMap, MOON_DIR } from './sky.js';
 import { FinaleShow } from './show.js';
-import { createColossus, COLOSSUS_POS } from './colossus.js';
-import { TeleportRing, TeleportStation } from './teleport.js';
+import { buildStand } from './stand.js';
 import { WIND, updateWind, windGust } from './wind.js';
 import { CELL } from './particles.js';
 import { mulberry32, randRange, clamp, smoothstep } from './utils.js';
@@ -262,7 +261,7 @@ export class Torch {
     root.userData.item = this;
 
     const handle = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.013, 0.017, 0.62, 7),
+      new THREE.CylinderGeometry(0.021, 0.024, 0.62, 12),
       woodMat(0x5a442c),
     );
     handle.position.y = 0.31;
@@ -278,6 +277,12 @@ export class Torch {
     );
     wrap.position.y = 0.64;
     root.add(wrap);
+    const brass = new THREE.MeshStandardMaterial({ color: 0xffbe61, metalness: 0.5, roughness: 0.31 });
+    const bands = [0.06,0.17,0.4,0.53,0.58,0.68].map(y => {
+      const r = y > 0.56 ? 0.037 : 0.026;
+      return new THREE.CylinderGeometry(r,r,0.017,14).translate(0,y,0);
+    });
+    root.add(new THREE.Mesh(mergeGeometries(bands),brass));
 
     this.grabY = 0.28;
     this.grabTop = 0.7; // whole handle is grabbable
@@ -311,9 +316,9 @@ export class Torch {
 
   update(dt, time, groundHeight) {
     // flicker
-    this.light.intensity = 2.6 + Math.sin(time * 23) * 0.5 + Math.sin(time * 7.3) * 0.4;
+    this.light.intensity = (this.holder ? 2.6 : 1.15) + Math.sin(time * 23) * 0.23 + Math.sin(time * 7.3) * 0.16;
     const s = 1 + Math.sin(time * 19) * 0.12 + Math.sin(time * 47) * 0.06;
-    this.flame.scale.set(0.1 * s, 0.17 * (2 - s) * s, 1);
+    this.flame.scale.set(0.17 * s, 0.28 * (2 - s) * s, 1);
     // step through the flame sheet (13 fps reads as fire, not a strobe)
     this.flameTex.offset.x = (Math.floor(time * 13) % this.flameFrames) / this.flameFrames;
 
@@ -321,7 +326,7 @@ export class Torch {
     // torch may be held at any angle, so rotate into the anchor's frame)
     this.flameAnchor.getWorldQuaternion(_windQ);
     _windV.copy(WIND).multiplyScalar(0.02).applyQuaternion(_windQ.invert());
-    this.flame.position.set(_windV.x, 0.03 + _windV.y, _windV.z);
+    this.flame.position.set(_windV.x, 0.055 + _windV.y, _windV.z);
 
     // ember sparks curling off the head, drifting with the night's wind
     const p = this.flameWorldPos();
@@ -819,20 +824,21 @@ export class Detonator {
 }
 
 // ---------------------------------------------------------------------------
-// Crate + restocking
+// Stand restocking
 
 export class Restocker {
   constructor(fireworks, slots) {
     this.fireworks = fireworks;
-    this.slots = slots.map((anchor) => ({ anchor, item: null, timer: 0.5 + Math.random() }));
+    this.slots = slots.map((anchor) => ({ anchor, item: null, timer: 0, first: true }));
     this.spawnAnims = [];
+    this.update(0);
   }
 
   notifyTaken(item) {
     for (const s of this.slots) {
       if (s.item === item) {
         s.item = null;
-        s.timer = randRange(2.0, 3.5);
+        s.timer = 1.4;
       }
     }
   }
@@ -844,32 +850,33 @@ export class Restocker {
         // item keeps state 'idle' through its fuse — don't restock onto it)
         if (s.item.state !== 'idle' || s.item.isLit || !this.fireworks.items.has(s.item)) {
           s.item = null;
-          s.timer = randRange(2.0, 3.5);
+          s.timer = 1.4;
         }
         continue;
       }
       s.timer -= dt;
       if (s.timer <= 0) {
         // don't spawn into something still occupying the slot (e.g. a
-        // fountain someone lit right in the crate — respect the chaos)
+        // fountain someone lit on the shelf — respect the chaos)
         const anchorPos = s.anchor.getWorldPosition(new THREE.Vector3());
         let blocked = false;
         for (const other of this.fireworks.items) {
-          if (other.root.position.distanceToSquared(anchorPos) < 0.09) { blocked = true; break; }
+          if (!other.holder && other.root.position.distanceToSquared(anchorPos) < 0.052) { blocked = true; break; }
         }
         if (blocked) { s.timer = 1.0; continue; }
-        const item = this.fireworks.createItem(this.fireworks.randomTypeName());
+        const item = this.fireworks.createItem(s.anchor.name, true);
         item.root.position.copy(anchorPos);
         item.root.quaternion.copy(s.anchor.getWorldQuaternion(new THREE.Quaternion()));
         item.slotHome = this;
         s.item = item;
-        this.spawnAnims.push({ item, t: 0 });
+        if (!s.first) this.spawnAnims.push({ item, t: 0 });
+        s.first = false;
       }
     }
     for (let i = this.spawnAnims.length - 1; i >= 0; i--) {
       const a = this.spawnAnims[i];
       a.t += dt * 2.2;
-      if (a.t >= 1 || a.item.state !== 'idle') {
+      if (a.t >= 1 || a.item.state !== 'idle' || a.item.isLit) {
         a.item.root.scale.setScalar(1);
         this.spawnAnims.splice(i, 1);
         continue;
@@ -880,179 +887,6 @@ export class Restocker {
   }
 }
 
-function buildCrate() {
-  const crate = new THREE.Group();
-  const plankMat = woodMat();
-  const darkMat = woodMat(WOOD_DARK);
-  const W = 0.95, D = 0.6, H = 0.42, T = 0.03;
-
-  const bottom = new THREE.Mesh(new THREE.BoxGeometry(W, T, D), darkMat);
-  bottom.position.y = T / 2;
-  crate.add(bottom);
-
-  for (const [dx, dz, w, d] of [
-    [0, D / 2 - T / 2, W, T], [0, -D / 2 + T / 2, W, T],
-    [W / 2 - T / 2, 0, T, D], [-W / 2 + T / 2, 0, T, D],
-  ]) {
-    const wall = new THREE.Mesh(new THREE.BoxGeometry(w, H, d), plankMat);
-    wall.position.set(dx, H / 2, dz);
-    wall.castShadow = wall.receiveShadow = true;
-    crate.add(wall);
-  }
-  // slats
-  for (let i = -1; i <= 1; i += 2) {
-    const slat = new THREE.Mesh(new THREE.BoxGeometry(W + 0.02, 0.07, T), darkMat);
-    slat.position.set(0, H * 0.55, i * (D / 2 - T / 2 + 0.005));
-    slat.castShadow = true;
-    crate.add(slat);
-  }
-  // sandy straw filler
-  const straw = new THREE.Mesh(
-    new THREE.BoxGeometry(W - T * 2, 0.02, D - T * 2),
-    new THREE.MeshStandardMaterial({ color: 0x9a8354, roughness: 0.95 }),
-  );
-  straw.position.y = H - 0.13;
-  crate.add(straw);
-  return { crate, W, D, H };
-}
-
-// How far the crate rides above the sand on its trestle: puts the item
-// slots at ~0.80 m world height — grab height, not an ankle crouch. Slot
-// anchors stay children of the crate, so every world-position consumer
-// (Restocker, interactions, tests) reads the raised spots automatically.
-const CRATE_RAISE = 0.5;
-
-function buildTrestle(W, D) {
-  // simple splayed-leg timber stand, merged to a single mesh
-  const parts = [];
-  for (const sx of [-1, 1]) {
-    for (const sz of [-1, 1]) {
-      const leg = new THREE.BoxGeometry(0.075, CRATE_RAISE, 0.075);
-      leg.rotateX(sz * -0.09);
-      leg.rotateZ(sx * 0.09);
-      leg.translate(sx * (W / 2 - 0.1), CRATE_RAISE / 2, sz * (D / 2 - 0.08));
-      parts.push(leg);
-    }
-  }
-  for (const sz of [-1, 1]) {
-    const rail = new THREE.BoxGeometry(W + 0.06, 0.07, 0.09);
-    rail.translate(0, CRATE_RAISE - 0.035, sz * (D / 2 - 0.08));
-    parts.push(rail);
-  }
-  const brace = new THREE.BoxGeometry(0.07, 0.055, D - 0.1);
-  brace.translate(0, CRATE_RAISE - 0.17, 0);
-  parts.push(brace);
-  const mesh = new THREE.Mesh(mergeGeometries(parts), darkWoodMat());
-  mesh.castShadow = mesh.receiveShadow = true;
-  return mesh;
-}
-
-function signTexture() {
-  const c = document.createElement('canvas');
-  c.width = 512; c.height = 256;
-  const g = c.getContext('2d');
-  g.fillStyle = '#6b5236';
-  g.fillRect(0, 0, 512, 256);
-  g.strokeStyle = 'rgba(30,20,10,0.5)';
-  for (let i = 0; i < 6; i++) {
-    g.lineWidth = 1 + Math.random() * 2;
-    g.beginPath();
-    g.moveTo(0, 20 + i * 40 + Math.random() * 12);
-    g.lineTo(512, 20 + i * 40 + Math.random() * 12);
-    g.stroke();
-  }
-  g.fillStyle = '#f2e3bc';
-  g.font = 'bold 62px Georgia, serif';
-  g.textAlign = 'center';
-  g.fillText('FIREWORKS', 256, 78);
-  g.font = '36px Georgia, serif';
-  g.fillStyle = '#e8cf9a';
-  g.fillText('grab · plant · light', 256, 138);
-  g.font = '26px Georgia, serif';
-  g.fillStyle = '#c9ab72';
-  g.fillText('the crate refills itself', 256, 194);
-  g.fillText('— management', 256, 228);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-function buildSign() {
-  const group = new THREE.Group();
-  // post stops at the bottom edge of the board AND sits behind its front face
-  // (z = -0.03, front edge ≈ +0.01, board face at +0.02) so the opaque board
-  // always hides the post — no occlusion of the text even when looked at from
-  // below, where perspective would otherwise throw the post across the sign.
-  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 1.12, 7), woodMat(0x5a442c));
-  post.position.set(0, 0.56, -0.03);
-  group.add(post);
-  post.castShadow = true;
-  // dark box + one lettering quad (was a six-material box = six draw calls)
-  const board = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.5, 0.04), darkWoodMat());
-  board.position.y = 1.35;
-  board.rotation.z = 0.02;
-  board.castShadow = true;
-  const face = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.0, 0.5),
-    new THREE.MeshStandardMaterial({ map: signTexture(), roughness: 0.72, envMapIntensity: 0.4 }),
-  );
-  face.position.z = 0.022;
-  board.add(face);
-  group.add(board);
-  return group;
-}
-
-function exitSignTexture() {
-  const c = document.createElement('canvas');
-  c.width = 256; c.height = 128;
-  const g = c.getContext('2d');
-  g.fillStyle = '#1a0d08';
-  g.fillRect(0, 0, 256, 128);
-  g.strokeStyle = '#8f2418';
-  g.lineWidth = 8;
-  g.strokeRect(8, 8, 240, 112);
-  g.fillStyle = '#ff5040';
-  g.shadowColor = '#ff3020';
-  g.shadowBlur = 18;
-  g.font = 'bold 64px Georgia, serif';
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  g.fillText('EXIT', 128, 62);
-  g.shadowBlur = 0;
-  g.font = '20px Georgia, serif';
-  g.fillStyle = '#d88a70';
-  g.fillText('grab to leave', 128, 104);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-function buildExitSign() {
-  const group = new THREE.Group();
-  // post stops at the bottom edge of the board AND sits behind its front face
-  // (z = -0.025, front edge ≈ +0.01, face quad at +0.0195) so the opaque
-  // board always hides the post — no occlusion of the glowing "EXIT" text,
-  // even when looked at from below where perspective would cross it over.
-  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.035, 1.2, 7), woodMat(0x4a3626));
-  post.position.set(0, 0.6, -0.025);
-  post.castShadow = true;
-  group.add(post);
-  // dark box + one glowing quad; the box mesh stays the raycast/grab target
-  const board = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.25, 0.035), darkWoodMat());
-  board.position.y = 1.32;
-  board.rotation.z = -0.015;
-  // MeshBasic so it glows in the dark like a real exit sign
-  const face = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.5, 0.25),
-    new THREE.MeshBasicMaterial({ map: exitSignTexture() }),
-  );
-  face.position.z = 0.0195;
-  board.add(face);
-  group.add(board);
-  return { group, board };
-}
-
-// ---------------------------------------------------------------------------
 // Rocks: faceted stone with a dry mineral sheen — the flat facets catch
 // burst light like real rock faces do. One geometry + material kit shared
 // by the desert field and the campfire's stone ring.
@@ -1151,14 +985,14 @@ function buildRockField(scene, decals) {
 // Mesas: 8 flat-topped buttes at 300-750 m filling the void between the
 // rock field and the mountain silhouettes. One merged geometry, standard
 // material so moonlight and burst washes shape them, placed OFF the show
-// axis (the show fires north over the pads) and clear of the Colossus
+// axis (the show fires north over the pads) and clear of the
 // sightline to the northwest. Bases sink far below the dunes so no seam
 // shows over the terrain edge.
 
 function buildMesas(scene) {
   const rand = mulberry32(4127);
   // [math-angle deg, distance, height, top radius] — angles avoid
-  // t ∈ [-125,-48] (the show's north sector) and the Colossus bearing
+  // t ∈ [-125,-48] (the show's north sector) and the northwest horizon
   // (t ≈ -136° ≡ 224°) with margin on both sides
   const SPOTS = [
     [-25, 340, 55, 30], [8, 520, 72, 44], [40, 410, 44, 22], [66, 660, 85, 55],
@@ -1392,9 +1226,6 @@ function buildVegetation(scene) {
   ];
 
   const rand = mulberry32(5150);
-  // keep the wheel-rut track to the Colossus clear of shrubbery
-  const trailDir = new THREE.Vector2(COLOSSUS_POS.x, COLOSSUS_POS.z).normalize();
-  const trailPerp = new THREE.Vector2(-trailDir.y, trailDir.x);
   const spot = () => {
     for (let tries = 0; tries < 24; tries++) {
       const a = rand() * Math.PI * 2;
@@ -1402,11 +1233,6 @@ function buildVegetation(scene) {
       const r = rand() < 0.62 ? 7.5 + Math.sqrt(rand()) * 52 : 48 + Math.sqrt(rand()) * 130;
       const x = Math.cos(a) * r, z = Math.sin(a) * r;
       if (Math.hypot((x-4)/78,(z+45)/41) < 1) continue;
-      const d = x * trailDir.x + z * trailDir.y;
-      if (d > 10 && d < 260) {
-        const wob = Math.sin(d * 0.045) * 2.2 + Math.sin(d * 0.013) * 4.5;
-        if (Math.abs(x * trailPerp.x + z * trailPerp.y - wob) < 4.2) continue;
-      }
       return [x, z];
     }
     return [30 + rand() * 20, 30 + rand() * 20];
@@ -1480,7 +1306,7 @@ export function createWorld(scene, fireworks, pool, audio) {
   // fog derives FROM the dome: far terrain and the mesas dissolve into the
   // same horizon band the sky paints, so distance reads as haze, not a seam.
   // Density up from 0.0022 so the terrain edge is gone and the buttes emerge
-  // from the murk — but held where the Colossus (280 m) still reads clearly.
+  // from the murk — but held where the far shore still reads clearly.
   scene.fog = new THREE.FogExp2(sky.fogColor.getHex(), 0.0027);
   scene.fog.color.copy(sky.fogColor);
 
@@ -1493,105 +1319,18 @@ export function createWorld(scene, fireworks, pool, audio) {
   buildVegetation(scene);
 
   // -- campsite --
-  const { crate, W, D, H } = buildCrate();
-  crate.add(buildTrestle(W, D).translateY(-CRATE_RAISE));
-  crate.position.set(-1.4, terrainHeight(-1.4, -1.1) + CRATE_RAISE, -1.1);
-  crate.rotation.y = 0.5;
-  scene.add(crate);
-
-  // lantern hanging on a hook by the crate (behind where the exit sign now sits)
-  const lanternPost = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.025, 1.7, 7), woodMat(0x5a442c));
-  const lgy = terrainHeight(-2.8, -1.4);
-  lanternPost.position.set(-2.8, lgy + 0.85, -1.4);
-  lanternPost.rotation.z = 0.06;
-  lanternPost.castShadow = true;
-  scene.add(lanternPost);
-  const lanternBodyMat = new THREE.MeshStandardMaterial({
-    // brass housing around a glowing mantle
-    color: 0x6a5636, roughness: 0.35, metalness: 0.85,
-    emissive: 0xffb050, emissiveIntensity: 0.9,
-  });
-  const lanternBody = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.05, 0.06, 0.12, 8), lanternBodyMat,
-  );
-  lanternBody.position.set(-2.75, lgy + 1.62, -1.4);
-  lanternBody.castShadow = true;
-  scene.add(lanternBody);
-  // the missing hardware: a brass crook off the post top and the bail the
-  // lantern actually hangs from (merged, one mesh)
-  {
-    const brass = new THREE.MeshStandardMaterial({
-      color: 0x6a5636, roughness: 0.4, metalness: 0.85, envMapIntensity: 0.8,
-    });
-    const arm = new THREE.CylinderGeometry(0.011, 0.011, 0.13, 6);
-    arm.rotateZ(Math.PI / 2);
-    arm.translate(-2.79, lgy + 1.678, -1.4);
-    const bail = new THREE.TorusGeometry(0.026, 0.006, 6, 14);
-    bail.rotateY(0.35);
-    bail.translate(-2.75, lgy + 1.669, -1.4);
-    const hardware = new THREE.Mesh(mergeGeometries([arm, bail]), brass);
-    scene.add(hardware);
-  }
-  // glass sleeve: no light of its own, just the mantle's glow made visible
-  const lanternGlassMat = new THREE.MeshBasicMaterial({
-    color: 0xffb46a, transparent: true, opacity: 0.3, depthWrite: false,
-    blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
-  });
-  const lanternGlass = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.054, 0.06, 0.09, 8, 1, true), lanternGlassMat,
-  );
-  lanternGlass.position.set(-2.75, lgy + 1.625, -1.4);
-  scene.add(lanternGlass);
-  const lanternLight = new THREE.PointLight(0xffb050, 6, 0, 1.8);
-  lanternLight.position.copy(lanternBody.position);
-  scene.add(lanternLight);
-
-  // sign
-  const sign = buildSign();
-  sign.position.set(1.9, terrainHeight(1.9, -1.6), -1.6);
-  sign.rotation.y = -0.5;
-  scene.add(sign);
-
-  // exit sign — just left of the supply crate, glowing, grab it to leave
-  // (moved forward to the old lantern spot so it sits closer to the player)
-  const exit = buildExitSign();
-  exit.group.position.set(-2.1, terrainHeight(-2.1, -0.4), -0.4);
-  exit.group.rotation.y = 0.9;
-  scene.add(exit.group);
-
-  // the campfire: south of the crate, clear of the walk line to the
-  // detonator, close enough that its light laps at the camp props
+  const stand = buildStand(scene);
+  const lanternLight = stand.lamp;
   const campfire = new Campfire(scene, pool, audio, -1.3, 2.0);
-
-  // contact shadows: soft occlusion where the campsite meets the sand
-  decals.addStatic(-1.4, -1.1, 0.85, 0.65, 0.48);  // crate on its trestle
-  decals.addStatic(1.9, -1.6, 0.35, 0.3, 0.4);     // sign
-  decals.addStatic(-2.1, -0.4, 0.25, 0.22, 0.4);   // exit sign
-  decals.addStatic(-2.8, -1.4, 0.22, 0.2, 0.4);    // lantern post
-  decals.addStatic(-0.5, -1.7, 0.16, 0.16, 0.4);   // torch stake
-  decals.addStatic(-1.3, 2.0, 0.8, 0.8, 0.3);      // fire pit ash halo
-
-  // crate slots (3x2 grid of upright anchors inside the crate)
-  const slots = [];
-  for (let ix = 0; ix < 3; ix++) {
-    for (let iz = 0; iz < 2; iz++) {
-      const anchor = new THREE.Object3D();
-      anchor.position.set(
-        (ix - 1) * (W / 3.4),
-        H - 0.12,
-        (iz - 0.5) * (D / 2.6),
-      );
-      anchor.rotation.set(randRange(-0.12, 0.12), randRange(0, 6.28), randRange(-0.12, 0.12));
-      crate.add(anchor);
-      slots.push(anchor);
-    }
+  decals.addStatic(-2.22, -1.65, 1.45, 1.24, 0.62);
+  for (const side of [-1,1]) for (const end of [-1,1]) {
+    const foot = stand.rack.localToWorld(new THREE.Vector3(side*0.89, 0, 0.06+end*0.30));
+    decals.addStatic(foot.x, foot.z, 0.25, 0.18, 0.78);
   }
-  const restocker = new Restocker(fireworks, slots);
-
-  // torch, staked by the crate
+  decals.addStatic(-1.3, 2.0, 0.8, 0.8, 0.3);
+  const restocker = new Restocker(fireworks, stand.anchors);
   const torch = new Torch(scene, pool, audio);
-  torch.root.position.set(-0.5, terrainHeight(-0.5, -1.7), -1.7);
-  torch.root.rotation.y = 1.2;
+  torch.root.position.copy(stand.torchHome);
 
   // the TNT detonator, off to the right of camp, wire trailing away toward
   // the mortar battery hidden out in the dunes
@@ -1603,59 +1342,6 @@ export function createWorld(scene, fireworks, pool, audio) {
   decals.addStatic(3.4, 0.6, 0.3, 0.26, 0.45);
   detonator.onFire = () => show.start(detonator.wireCurve);
   show.onEnd = () => detonator.rearm();
-
-  // THE COLOSSUS — the monumental fire-wheel out west, running its own
-  // program all night (see colossus.js for how it earns its size)
-  const colossus = createColossus(scene, fireworks, pool, audio);
-
-  // teleport rings: one hanging under the Colossus trailhead sign that
-  // whisks you out to stand at the wheel's feet, and a waypost out there
-  // that brings you home. The 280 m stays real — the ride is a courtesy,
-  // not a shrinking of the world.
-  const colDir = new THREE.Vector3(COLOSSUS_POS.x, 0, COLOSSUS_POS.z).normalize();
-  const colPerp = new THREE.Vector3(-colDir.z, 0, colDir.x);
-  const hubXZ = new THREE.Vector3(COLOSSUS_POS.x, 0, COLOSSUS_POS.z);
-  // land ~8 m off the paved apron, camp side, right under the arc of the rim
-  const colossusArrive = hubXZ.clone().addScaledVector(colDir, -32);
-  const toColossus = new TeleportRing({
-    parent: colossus.trailSign, audio, pool,
-    // tied under the board's bottom edge, on the camp-facing side of the post
-    attach: new THREE.Vector3(0, 1.12, -0.06),
-    drop: 0.12,
-    dest: colossusArrive,
-    destFace: hubXZ, // arrive facing the wheel — the whole point
-    hint: 'Click the ring — ride out to the Colossus',
-  });
-  const toCamp = new TeleportStation({
-    scene, audio, pool,
-    position: colossusArrive.clone().addScaledVector(colPerp, 3.4),
-    faceTarget: colossusArrive, // board faces where riders land
-    dest: new THREE.Vector3(0.6, 0, 1.8),
-    destFace: new THREE.Vector3(-1.4, 0, -1.1), // arrive facing the crate
-    title: 'BACK TO CAMP',
-    sub1: 'grab the ring below',
-    sub2: '— home in a blink —',
-    hint: 'Click the ring — snap back to camp',
-  });
-  const teleporters = [toColossus, toCamp];
-  decals.addStatic(toCamp.root.position.x, toCamp.root.position.z, 0.3, 0.26, 0.4);
-
-  // the keeper's firing box: a second plunger by the landing spot, wired to
-  // the near A-frame foot. When the wheel has sputtered out (or gone dark
-  // between shows), plunge it to kindle the whole program over again — it
-  // re-arms itself whenever the Colossus is askable.
-  const colossusDet = new Detonator(scene, audio, colossus.wireAnchor.clone(), {
-    labelLine1: 'THE COLOSSUS',
-    labelLine2: '— plunge to wake —',
-    hintArmed: '💥 Click — PLUNGE (wake the Colossus)',
-    hintBusy: 'the Colossus is burning…',
-  });
-  const detPos = colossusArrive.clone().addScaledVector(colPerp, -2.8);
-  colossusDet.root.position.set(detPos.x, terrainHeight(detPos.x, detPos.z), detPos.z);
-  colossusDet.root.rotation.y = Math.atan2(colossusArrive.x - detPos.x, colossusArrive.z - detPos.z);
-  colossusDet.layWire(scene);
-  decals.addStatic(detPos.x, detPos.z, 0.3, 0.26, 0.45);
-  colossusDet.onFire = () => colossus.ignite();
 
   // ground-scorch contract: the fireworks system stamps char under ground
   // effects via fireworks.groundMark?.(x, z, radius, strength)
@@ -1688,36 +1374,22 @@ export function createWorld(scene, fireworks, pool, audio) {
     campfire,
     detonator,
     show,
-    colossus,
-    teleporters,
-    colossusDetonator: colossusDet,
-    detonators: [detonator, colossusDet],
-    exitBoard: exit.board,
+    stand,
+    detonators: [detonator],
+    exitBoard: stand.board,
     setViewport(fbWidth, fbHeight) {
       sky.setViewport(fbWidth, fbHeight);
     },
     update(dt, time) {
       updateWind(dt, time); // the one place the shared wind advances
       sky.update(dt, time, fireworks.ambientPulse);
-      colossus.update(dt, time);
-      for (const tp of teleporters) tp.update(dt, time);
+      stand.update(time);
       restocker.update(dt);
       torch.update(dt, time, terrainHeight);
       campfire.update(dt, time);
       detonator.update(dt);
-      colossusDet.update(dt);
-      // the keeper's box springs live again once the wheel can take a light
-      const cph = colossus.state.phase;
-      if (!colossusDet.armed && !colossusDet.grabbed && colossusDet.anim !== 'down'
-        && (cph === 'dark' || cph === 'sputter')) colossusDet.rearm();
       show.update(dt, time);
       decals.update(dt);
-
-      // lantern: light, mantle and glass all breathe on the same term
-      const lFlick = Math.sin(time * 11) * 0.5 + Math.sin(time * 5.1) * 0.3;
-      lanternLight.intensity = 5.4 + lFlick;
-      lanternBodyMat.emissiveIntensity = 0.9 + lFlick * 0.28;
-      lanternGlassMat.opacity = 0.3 + lFlick * 0.05;
 
       // vegetation leans into the shared wind
       _vegU.uTime.value = time;

@@ -6,8 +6,11 @@
 // the terrain with color on every burst.
 
 import * as THREE from 'three';
+import { mergeGeometries } from '../lib/BufferGeometryUtils.js';
 import { randRange, randPick, clamp, mulberry32 } from './utils.js';
 import { CELL } from './particles.js';
+import { COLLECTION } from './collection.js';
+import { wrapper } from './stand.js';
 import { WIND } from './wind.js';
 
 // Colorways matched to a classic display photo: a huge amber-gold
@@ -34,28 +37,28 @@ export const PALETTES = [
 export const ITEM_TYPES = {
   rocketSmall: {
     kind: 'rocket', label: 'Bottle Rocket',
-    bodyR: 0.018, bodyLen: 0.11, stickLen: 0.55,
+    bodyR: 0.046, bodyLen: 0.204, stickLen: 0.55,
     size: 0.32, fuseTime: 2.0, thrust: 46, burnTime: 0.85, coast: 1.15,
     shells: ['peony', 'dahlia', 'ring', 'crackle', 'strobe', 'ghost', 'bees', 'dragoneggs'],
     weight: 3,
   },
   rocketMed: {
     kind: 'rocket', label: 'Sky Rocket',
-    bodyR: 0.028, bodyLen: 0.17, stickLen: 0.72,
+    bodyR: 0.057, bodyLen: 0.253, stickLen: 0.72,
     size: 0.6, fuseTime: 2.6, thrust: 42, burnTime: 1.4, coast: 1.5,
     shells: ['peony', 'dahlia', 'chrys', 'willow', 'ring', 'saturn', 'crossette', 'crackle', 'serpents', 'ghost', 'spider', 'fish', 'dragoneggs', 'tourbillon'],
     weight: 3,
   },
   rocketLarge: {
     kind: 'rocket', label: 'Mammoth Rocket',
-    bodyR: 0.042, bodyLen: 0.26, stickLen: 0.92,
+    bodyR: 0.071, bodyLen: 0.305, stickLen: 0.92,
     size: 1.3, fuseTime: 3.2, thrust: 43, burnTime: 2.1, coast: 2.2,
     shells: ['peony', 'dahlia', 'chrys', 'willow', 'palm', 'crossette', 'brocade', 'serpents', 'multibreak', 'kamuro', 'ghost', 'saturn', 'horsetail', 'spider', 'farfalle', 'tourbillon', 'strobewillow', 'dragoneggs'],
     weight: 2,
   },
   rocketGrand: {
     kind: 'rocket', label: 'Grand Shell Rocket',
-    bodyR: 0.058, bodyLen: 0.36, stickLen: 1.14,
+    bodyR: 0.087, bodyLen: 0.375, stickLen: 1.14,
     size: 1.8, fuseTime: 3.6, thrust: 45, burnTime: 2.45, coast: 2.45,
     // dahlia twice: the grand shells are the display pieces, and the
     // long-ray dahlia is the postcard look they exist for
@@ -64,7 +67,7 @@ export const ITEM_TYPES = {
   },
   fountain: {
     kind: 'fountain', label: 'Desert Bloom Fountain',
-    baseR: 0.075, height: 0.17,
+    baseR: 0.101, height: 0.231,
     size: 0.5, fuseTime: 2.2, duration: 10,
     weight: 1,
   },
@@ -76,13 +79,13 @@ export const ITEM_TYPES = {
   },
   candle: {
     kind: 'candle', label: 'Roman Candle',
-    bodyR: 0.017, bodyLen: 0.48,
+    bodyR: 0.036, bodyLen: 0.455,
     size: 0.45, fuseTime: 2.0, shots: 8, shotInterval: 0.85,
     weight: 2,
   },
   cake: {
     kind: 'cake', label: 'Finale Cake',
-    boxW: 0.2, boxH: 0.15,
+    boxW: 0.226, boxH: 0.18,
     size: 1.0, fuseTime: 3.0, shots: 16, shotInterval: 0.55,
     weight: 1,
   },
@@ -426,237 +429,6 @@ class FuseLightPool {
 // ---------------------------------------------------------------------------
 // Item visuals
 
-// Printed wrapper art, one composition per KIND: rocket wrap, cake box art,
-// candle tube, fountain cone, belt band — each printing its real type label
-// ('Mammoth Rocket'…), house branding, the caution line, a lot number and
-// palette-accented trim. 512x1024 + anisotropy so the print survives being
-// held 20 cm from the lens. Deterministic per (type, palette): the same
-// wrapper off the same press run.
-const BRAND = 'DESERT BLOOM PYRO CO.';
-const CAUTION = 'LIGHT FUSE — RETIRE QUICKLY';
-
-function labelTexture(typeName, palette) {
-  const t = ITEM_TYPES[typeName];
-  const W = 512, H = 1024;
-  const c = document.createElement('canvas');
-  c.width = W; c.height = H;
-  const g = c.getContext('2d');
-  const colA = new THREE.Color(palette.a);
-  const colB = new THREE.Color(palette.b);
-  const css = (col, k = 1) => `rgb(${(col.r * 255 * k) | 0},${(col.g * 255 * k) | 0},${(col.b * 255 * k) | 0})`;
-  // per-press-run determinism: lot numbers, crookedness, wear all reproduce
-  let seed = 0;
-  const key = typeName + palette.name;
-  for (let i = 0; i < key.length; i++) seed = (seed * 31 + key.charCodeAt(i)) | 0;
-  const rand = mulberry32(seed >>> 0);
-  const lot = `LOT ${((rand() * 90 + 10) | 0)}-${((rand() * 900 + 100) | 0)} · NEC 1.4G`;
-
-  // aged kraft base
-  g.fillStyle = '#dcd0b4';
-  g.fillRect(0, 0, W, H);
-  // the whole print sits a hair crooked on the paper, like cheap offset work
-  g.save();
-  g.translate(W / 2, H / 2);
-  g.rotate((rand() - 0.5) * 0.02);
-  g.translate(-W / 2, -H / 2);
-
-  const starburst = (cx, cy, R, lw = 5) => {
-    g.strokeStyle = css(colB, 0.85);
-    g.lineWidth = lw;
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2;
-      const r0 = i % 2 ? R * 0.35 : R * 0.2, r1 = i % 2 ? R : R * 0.62;
-      g.beginPath();
-      g.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
-      g.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
-      g.stroke();
-    }
-    g.fillStyle = css(colA);
-    g.beginPath(); g.arc(cx, cy, R * 0.24, 0, Math.PI * 2); g.fill();
-  };
-  const finePrint = (x0, x1, y, rows) => {
-    g.fillStyle = 'rgba(60,45,25,0.55)';
-    for (let r2 = 0; r2 < rows; r2++) {
-      for (let x = x0; x < x1; x += 22) g.fillRect(x, y + r2 * 13, 13 + ((x * 7) % 8), 4);
-    }
-  };
-  // brand + caution + lot, shared footer/header voice across every wrapper
-  const stamps = (cx, yBrand, yCaution, yLot, scale = 1) => {
-    g.textAlign = 'center';
-    g.fillStyle = '#7a2f1a';
-    g.font = `bold ${(26 * scale) | 0}px Georgia, serif`;
-    g.fillText(BRAND, cx, yBrand);
-    g.fillStyle = '#4a3517';
-    g.font = `bold ${(21 * scale) | 0}px Georgia, serif`;
-    g.fillText(CAUTION, cx, yCaution);
-    g.font = `${(18 * scale) | 0}px Georgia, serif`;
-    g.fillStyle = 'rgba(60,45,25,0.8)';
-    g.fillText(lot, cx, yLot);
-  };
-  const title = (cx, cy, size, maxW) => {
-    g.textAlign = 'center';
-    g.fillStyle = '#2e2312';
-    g.font = `bold ${size}px Georgia, serif`;
-    const words = t.label.toUpperCase().split(' ');
-    // wrap to two lines when the name runs long (SKY ROCKET fits one)
-    if (g.measureText(t.label.toUpperCase()).width > maxW && words.length > 1) {
-      const half = Math.ceil(words.length / 2);
-      g.fillText(words.slice(0, half).join(' '), cx, cy - size * 0.55, maxW);
-      g.fillText(words.slice(half).join(' '), cx, cy + size * 0.65, maxW);
-    } else {
-      g.fillText(t.label.toUpperCase(), cx, cy, maxW);
-    }
-  };
-
-  const kind = t.kind;
-  if (kind === 'cake') {
-    // box art: framed panel, the name in lights, a 3x3 tube chart, hazard tape
-    g.fillStyle = css(colA, 0.9);
-    g.fillRect(0, 0, W, 118);
-    g.fillRect(0, H - 118, W, 118);
-    g.fillStyle = '#d8b83a';
-    for (let x = -30; x < W; x += 60) { // chevrons
-      g.beginPath();
-      g.moveTo(x, 0); g.lineTo(x + 30, 0); g.lineTo(x + 60, 34); g.lineTo(x + 30, 34); g.fill();
-      g.beginPath();
-      g.moveTo(x + 30, H - 34); g.lineTo(x + 60, H - 34); g.lineTo(x + 30, H); g.lineTo(x, H); g.fill();
-    }
-    g.strokeStyle = '#c9a544';
-    g.lineWidth = 8;
-    g.strokeRect(36, 160, W - 72, H - 320);
-    starburst(W / 2, 400, 150, 8);
-    title(W / 2, 620, 64, W - 120);
-    g.fillStyle = css(colB, 0.9);
-    g.font = 'bold 40px Georgia, serif';
-    g.fillText(`${t.shots} SHOTS · FINALE GRADE`, W / 2, 705);
-    // the tube chart: nine dots, the firing order a buyer never reads
-    g.fillStyle = css(colA, 0.7);
-    for (let ix = 0; ix < 3; ix++) {
-      for (let iz = 0; iz < 3; iz++) {
-        g.beginPath(); g.arc(W / 2 - 70 + ix * 70, 760 + iz * 46, 14, 0, Math.PI * 2); g.fill();
-      }
-    }
-    stamps(W / 2, 145, H - 140, H - 168, 1.15);
-    finePrint(70, W - 70, 895, 2);
-  } else if (kind === 'candle') {
-    // barber-pole: the classic roman candle diagonals, title run vertically
-    g.fillStyle = css(colA);
-    g.save();
-    g.beginPath(); g.rect(0, 90, W, H - 180); g.clip();
-    for (let y = -W; y < H + W; y += 108) {
-      g.beginPath();
-      g.moveTo(0, y); g.lineTo(W, y - W); g.lineTo(W, y - W + 54); g.lineTo(0, y + 54);
-      g.fill();
-    }
-    g.restore();
-    g.fillStyle = css(colB, 0.9);
-    g.fillRect(0, 90, W, 10);
-    g.fillRect(0, H - 100, W, 10);
-    // title reads down the tube, twice around so any facing shows it
-    g.fillStyle = '#f4ecd8';
-    g.font = 'bold 46px Georgia, serif';
-    g.textAlign = 'center';
-    for (const cx of [W * 0.25, W * 0.75]) {
-      g.save();
-      g.translate(cx, H / 2);
-      g.rotate(Math.PI / 2);
-      g.fillText(t.label.toUpperCase(), 0, 16, H - 400);
-      g.restore();
-    }
-    stamps(W / 2, 60, H - 62, H - 30);
-    finePrint(60, W - 60, 18, 1);
-  } else if (kind === 'belt') {
-    // the shipping band around the rolled belt: scarlet, gold lettering
-    g.fillStyle = '#a01818';
-    g.fillRect(0, 0, W, H);
-    g.fillStyle = '#7c0f0f';
-    for (let y = 0; y < H; y += 64) g.fillRect(0, y, W, 8);
-    g.fillStyle = '#e8b84a';
-    g.font = 'bold 88px Georgia, serif';
-    g.textAlign = 'center';
-    for (const cy of [H * 0.3, H * 0.72]) {
-      title(W / 2, cy, 76, W - 60);
-    }
-    g.fillStyle = '#e8b84a';
-    g.font = 'bold 40px Georgia, serif';
-    g.fillText(`${t.crackers} CRACKERS`, W / 2, H * 0.5);
-    g.fillStyle = '#f4d890';
-    g.font = 'bold 24px Georgia, serif';
-    g.fillText(BRAND, W / 2, H * 0.5 + 44);
-    g.font = 'bold 21px Georgia, serif';
-    g.fillText(CAUTION, W / 2, H * 0.5 + 76);
-    g.font = '18px Georgia, serif';
-    g.fillText(lot, W / 2, H * 0.5 + 104);
-  } else if (kind === 'fountain') {
-    // cone: bloom rays pouring from the apex, band of type at the base
-    g.fillStyle = css(colA, 0.85);
-    g.fillRect(0, 0, W, 150);
-    g.strokeStyle = css(colB, 0.8);
-    g.lineWidth = 7;
-    for (let i = 0; i < 22; i++) { // the printed spray
-      const a = Math.PI * (0.15 + 0.7 * (i / 21));
-      g.beginPath();
-      g.moveTo(W / 2, 170);
-      g.quadraticCurveTo(
-        W / 2 + Math.cos(a) * 190, 320 - Math.sin(a) * 120,
-        W / 2 + Math.cos(a) * 260, 470 - Math.sin(a) * 40,
-      );
-      g.stroke();
-    }
-    starburst(W / 2, 200, 70, 4);
-    g.fillStyle = css(colA);
-    g.fillRect(0, 520, W, 130);
-    title(W / 2, 600, 52, W - 90);
-    stamps(W / 2, 700, 745, 782);
-    finePrint(60, W - 60, 830, 3);
-    g.fillStyle = css(colB, 0.75);
-    g.fillRect(0, H - 60, W, 22);
-  } else {
-    // rocket wrap (pinwheel drivers borrow it): bands, emblem, name — the
-    // fireworks-stand classic, repeated on both faces of the wrap
-    g.fillStyle = css(colA);
-    g.fillRect(0, 40, W, 190);
-    g.fillRect(0, H - 230, W, 190);
-    g.fillStyle = css(colA, 0.55);
-    for (const y of [40, 226, H - 230, H - 44]) g.fillRect(0, y, W, 10);
-    g.fillStyle = '#c9a544';
-    g.fillRect(0, 270, W, 10);
-    g.fillRect(0, H - 282, W, 10);
-    for (const cx of [W * 0.25, W * 0.75]) {
-      starburst(cx, 420, 92, 5);
-      title(cx, 590, 44, W * 0.44);
-      g.textAlign = 'center';
-      g.fillStyle = '#7a2f1a';
-      g.font = 'bold 22px Georgia, serif';
-      g.fillText(BRAND, cx, 680, W * 0.46);
-      g.fillStyle = '#4a3517';
-      g.font = 'bold 17px Georgia, serif';
-      g.fillText(CAUTION, cx, 712, W * 0.46);
-      g.font = '15px Georgia, serif';
-      g.fillStyle = 'rgba(60,45,25,0.8)';
-      g.fillText(lot, cx, 738, W * 0.46);
-    }
-    g.fillStyle = '#f4ecd8';
-    g.font = 'bold 30px Georgia, serif';
-    g.textAlign = 'center';
-    g.fillText('★ ★ ★', W * 0.25, 145);
-    g.fillText('★ ★ ★', W * 0.75, 145);
-    finePrint(40, W - 40, 780, 2);
-  }
-  g.restore();
-
-  // wear: scuffs and a couple of scratches, deterministic per run
-  g.fillStyle = 'rgba(30,20,10,0.30)';
-  for (let i = 0; i < 9; i++) g.fillRect(0, (rand() * H) | 0, W, 2);
-  g.fillStyle = 'rgba(255,250,235,0.20)';
-  for (let i = 0; i < 6; i++) g.fillRect((rand() * W) | 0, 0, 2, H);
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8; // the print stays legible at grazing wrap angles
-  return tex;
-}
-
 // Shared paper-grain surface: one procedural normal map (machine-direction
 // kraft fibers) and one roughness mottle, tiled by every wrapper material —
 // tubes read as lacquered paper under the torch instead of smooth plastic.
@@ -829,7 +601,7 @@ function cachedGeo(key, make) {
 
 // The restocker spawns items forever; per-item textures/materials would be an
 // unbounded GPU leak, so everything visual is cached — noses per palette
-// (12 entries), wrappers per (type, palette), generated lazily on the first
+// (12 entries), wrappers per type, generated lazily on the first
 // item of each combination.
 const MAT_CACHE = {};
 function paletteMats(palette) {
@@ -846,40 +618,25 @@ function paletteMats(palette) {
   return m;
 }
 
-// Wrapper cache, bounded: 9 types x 12 palettes could otherwise pin ~100
-// 512x1024 canvases in VRAM over a long night. Entries carry a refcount
-// (_buildMesh acquires, removeItem releases); past the cap, the oldest
-// unreferenced wrapper is disposed and will simply regenerate if that
-// combination ever comes off the press again.
+// One shared material per design, including when a piece is restocked.
 const LABEL_CACHE = new Map();
-const LABEL_CACHE_MAX = 36;
-function labelMat(typeName, palette) {
-  const key = `${typeName}|${palette.name}`;
+function labelMat(typeName) {
+  const key = typeName;
   let m = LABEL_CACHE.get(key);
   if (!m) {
-    if (LABEL_CACHE.size >= LABEL_CACHE_MAX) {
-      for (const [k, old] of LABEL_CACHE) {
-        if ((old.userData.refs ?? 0) <= 0) {
-          old.map?.dispose(); // per-entry canvas; paper grain maps are shared
-          old.dispose();
-          LABEL_CACHE.delete(k);
-          break;
-        }
-      }
-    }
     const paper = paperMaps();
     // lacquered printed wrapper — sheen + fiber grain is what reads
     // "store-bought firework" instead of "painted cylinder"
     m = new THREE.MeshStandardMaterial({
-      map: labelTexture(typeName, palette),
+      map: wrapper(typeName),
       normalMap: paper.normal,
       normalScale: new THREE.Vector2(0.4, 0.4),
       roughnessMap: paper.rough,
       roughness: 1.0, // the map carries the actual value
       metalness: 0, envMapIntensity: 0.75,
-      emissive: new THREE.Color(palette.a).multiplyScalar(0.14),
+      emissive: 0xffffff, emissiveIntensity: 0.41,
     });
-    m.userData.refs = 0;
+    m.emissiveMap = m.map;
     LABEL_CACHE.set(key, m);
   }
   return m;
@@ -888,12 +645,13 @@ const WOOD_ITEM_MAT = new THREE.MeshStandardMaterial({ color: 0x9c8a6a, roughnes
 const TUBE_MAT = new THREE.MeshStandardMaterial({ color: 0x443830, roughness: 0.85 });
 const CHAR_MAT = new THREE.MeshStandardMaterial({ color: 0x2c241c, roughness: 0.98 });
 // physical odds and ends every stand-bought piece carries
-const CLAY_MAT = new THREE.MeshStandardMaterial({ color: 0xa06a48, roughness: 0.92 });
-const TAPE_MAT = new THREE.MeshStandardMaterial({ color: 0xc9b98e, roughness: 0.55, envMapIntensity: 0.6 });
+
+const FOIL = new THREE.MeshStandardMaterial({ color: 0xffc354, metalness: 0.48, roughness: 0.27, emissive: 0x552606 });
+const CAPS = new Map();
 // visco fuse: green-braided cord, and the charred remnant behind the front.
 // The tip carries a faint pale emissive so an unlit fuse is findable by
 // moonlight (the glow sprite on top does the burning).
-const FUSE_MAT = new THREE.MeshStandardMaterial({ color: 0x46523a, roughness: 0.9 });
+const FUSE_MAT = new THREE.MeshStandardMaterial({ color: 0x64ce91, emissive:0x185b36, roughness: 0.9 });
 const FUSE_CHAR_MAT = new THREE.MeshStandardMaterial({ color: 0x16120e, roughness: 1.0 });
 // glossy red cracker paper (per-instance color carries the shade variation);
 // the emissive floor keeps the roll readable scarlet in moonlight instead of
@@ -905,6 +663,65 @@ const BELT_MAT = new THREE.MeshStandardMaterial({
 const BELT_CORD_MAT = new THREE.LineBasicMaterial({ color: 0x77181a });
 const BELT_CORD_CHAR_MAT = new THREE.LineBasicMaterial({ color: 0x1e1713 });
 
+// The title still life and playable rockets share the same models and materials.
+export function addRocketModel(root, typeName) {
+  const t = ITEM_TYPES[typeName];
+  const stick = new THREE.Mesh(
+    cachedGeo(`stick`, () => new THREE.CylinderGeometry(0.01, 0.011, 1, 10)),
+    WOOD_ITEM_MAT
+  );
+  stick.scale.y = t.stickLen;
+  stick.position.y = t.stickLen / 2;
+  root.add(stick);
+
+  const body = new THREE.Mesh(
+    cachedGeo('body', () => new THREE.CylinderGeometry(1, 1, 1, 16)),
+    labelMat(typeName)
+  );
+  body.scale.set(t.bodyR, t.bodyLen, t.bodyR);
+  body.position.y = t.stickLen - t.bodyLen / 2;
+  body.rotation.y = Math.PI;
+  root.add(body);
+
+  const color = COLLECTION[typeName].band;
+  if (!CAPS.has(color))
+    CAPS.set(
+      color,
+      new THREE.MeshStandardMaterial({
+        color,
+        roughness: 0.31,
+        metalness: 0.2,
+        emissive: color,
+        emissiveIntensity: 0.18,
+      })
+    );
+  const nose = new THREE.Mesh(
+    cachedGeo('nose', () => new THREE.ConeGeometry(1, 1, 32)),
+    CAPS.get(color)
+  );
+  nose.scale.set(t.bodyR * 1.31, t.bodyR * 2.1, t.bodyR * 1.31);
+  nose.position.y = t.stickLen + t.bodyR * 1.05;
+  root.add(nose);
+  // Spun gold rim, tip and embossed cuffs share a single draw.
+  const trim = new THREE.Mesh(
+    cachedGeo('trim-' + typeName, () => {
+      const r = t.bodyR;
+      const ring = (radius, y, thick) =>
+        new THREE.CylinderGeometry(radius, radius, thick, 28).translate(0, y, 0);
+      return mergeGeometries([
+        ring(1.34 * r, t.stickLen, 0.012),
+        ring(1.045 * r, t.stickLen - t.bodyLen, 0.017),
+        ring(1.035 * r, t.stickLen - 0.052 * t.bodyLen, 0.007),
+        ring(1.035 * r, t.stickLen - 0.943 * t.bodyLen, 0.007),
+        new THREE.SphereGeometry(0.011, 12, 8).translate(0, t.stickLen + 2.1 * r, 0),
+        new THREE.CylinderGeometry(0.018, 0.017, 0.137, 12).translate(0, t.stickLen - t.bodyLen - 0.105, 0),
+      ]);
+    }),
+    FOIL
+  );
+  root.add(trim);
+}
+
 let itemIdCounter = 0;
 
 export class FireworkItem {
@@ -912,15 +729,16 @@ export class FireworkItem {
    * Root origin sits at the plant point (bottom of stick / base), +Y runs
    * up through the body toward the nose, so planting = position + orient root.
    */
-  constructor(typeName, system) {
+  constructor(typeName, system, stocked = false) {
     this.id = itemIdCounter++;
     this.typeName = typeName;
     this.type = ITEM_TYPES[typeName];
     this.system = system;
     this.state = 'idle'; // idle | held | planted | lying | active | spent
     this.fuseRemaining = -1;
-    this.palette = randPick(PALETTES);
-    this.shell = this.type.shells ? randPick(this.type.shells) : null;
+    this.design = COLLECTION[typeName];
+    this.palette = stocked ? PALETTES[this.design.palette] : randPick(PALETTES);
+    this.shell = stocked ? (this.design.shell ?? null) : this.type.shells ? randPick(this.type.shells) : null;
     this.holder = null;
     this.fallVel = 0;
     this.sounds = {};
@@ -933,77 +751,19 @@ export class FireworkItem {
     const t = this.type;
     const root = this.root;
     const woodMat = WOOD_ITEM_MAT;
-    const wrapMat = labelMat(this.typeName, this.palette);
-    wrapMat.userData.refs = (wrapMat.userData.refs ?? 0) + 1;
-    this.wrapMat = wrapMat; // released in removeItem
-    // per-instance identity: spin the wrap seam so two same-palette pieces
-    // from the crate never present byte-identical faces (free — shared
-    // geometry + material, only the mesh's rotation differs)
-    const seamSpin = Math.random() * Math.PI * 2;
+    const wrapMat = t.kind === 'rocket' ? null : labelMat(this.typeName);
+    const seamSpin = Math.PI;
 
     if (t.kind === 'rocket') {
-      const stick = new THREE.Mesh(
-        cachedGeo(`stick`, () => new THREE.CylinderGeometry(0.004, 0.004, 1, 8)),
-        woodMat,
-      );
-      stick.scale.y = t.stickLen;
-      stick.position.y = t.stickLen / 2;
-      root.add(stick);
-
-      const body = new THREE.Mesh(
-        cachedGeo('body', () => new THREE.CylinderGeometry(1, 1, 1, 16)),
-        wrapMat,
-      );
-      body.scale.set(t.bodyR, t.bodyLen, t.bodyR);
-      body.position.y = t.stickLen - t.bodyLen / 2;
-      body.rotation.y = seamSpin;
-      root.add(body);
-
-      const nose = new THREE.Mesh(
-        cachedGeo('nose', () => new THREE.ConeGeometry(1, 1, 16)),
-        paletteMats(this.palette).nose,
-      );
-      nose.scale.set(t.bodyR, t.bodyR * 2.4, t.bodyR);
-      nose.position.y = t.stickLen + t.bodyR * 1.2;
-      root.add(nose);
-
-      // seam line where the nose cap presses over the wrap
-      const seam = new THREE.Mesh(
-        cachedGeo('noseseam', () => new THREE.CylinderGeometry(1.015, 1.015, 1, 16, 1, true)),
-        CHAR_MAT,
-      );
-      seam.scale.set(t.bodyR, 0.004, t.bodyR);
-      seam.position.y = t.stickLen - 0.003;
-      root.add(seam);
-
-      // clay nozzle ring at the motor base — the bit that actually throats
-      // the burn on a real black-powder motor
-      const nozzle = new THREE.Mesh(
-        cachedGeo('claynozzle', () => new THREE.CylinderGeometry(0.86, 1.0, 1, 16, 1, true)),
-        CLAY_MAT,
-      );
-      nozzle.scale.set(t.bodyR * 0.98, t.bodyR * 0.55, t.bodyR * 0.98);
-      nozzle.position.y = t.stickLen - t.bodyLen - t.bodyR * 0.1;
-      root.add(nozzle);
-
-      // two tape wraps binding the guide stick to the tube
-      const tapeGeo = cachedGeo('tape', () => new THREE.CylinderGeometry(1.03, 1.03, 1, 16, 1, true));
-      for (const f of [0.16, 0.78]) {
-        const tape = new THREE.Mesh(tapeGeo, TAPE_MAT);
-        tape.scale.set(t.bodyR, 0.008, t.bodyR);
-        tape.position.y = t.stickLen - t.bodyLen + t.bodyLen * f;
-        tape.rotation.y = seamSpin * 1.7;
-        root.add(tape);
-      }
-
+      addRocketModel(root, this.typeName);
       this.grabY = t.stickLen - t.bodyLen / 2; // hold at the body
       this.grabTop = t.stickLen + t.bodyR * 2.4; // grabbable anywhere on the stick
       this.fuseBase = new THREE.Vector3(t.bodyR + 0.006, t.stickLen - t.bodyLen, 0);
-      this.fuseTip = new THREE.Vector3(t.bodyR + 0.012, t.stickLen - t.bodyLen - 0.035, 0);
+      this.fuseTip = new THREE.Vector3(t.bodyR + 0.038, t.stickLen - t.bodyLen - 0.082, 0.046);
     } else if (t.kind === 'fountain') {
       const cone = new THREE.Mesh(
         cachedGeo('fcone', () => new THREE.CylinderGeometry(0.35, 1, 1, 16)),
-        wrapMat,
+        wrapMat
       );
       cone.scale.set(t.baseR, t.height, t.baseR);
       cone.position.y = t.height / 2;
@@ -1013,7 +773,7 @@ export class FireworkItem {
       // wooden base plate so it sits on the sand like the store sold it
       const plate = new THREE.Mesh(
         cachedGeo('fplate', () => new THREE.CylinderGeometry(1, 1.06, 1, 16)),
-        woodMat,
+        woodMat
       );
       plate.scale.set(t.baseR * 1.18, 0.012, t.baseR * 1.18);
       plate.position.y = 0.006;
@@ -1028,7 +788,7 @@ export class FireworkItem {
       // +Y, the wheel hangs just in front of it and spins around local Z
       const stake = new THREE.Mesh(
         cachedGeo('pwstake', () => new THREE.CylinderGeometry(0.008, 0.011, 1, 8)),
-        woodMat,
+        woodMat
       );
       stake.scale.y = t.stickLen;
       stake.position.y = t.stickLen / 2;
@@ -1043,7 +803,7 @@ export class FireworkItem {
 
       const nail = new THREE.Mesh(
         cachedGeo('pwnail', () => new THREE.CylinderGeometry(0.007, 0.007, 0.06, 6)),
-        paletteMats(this.palette).nose,
+        paletteMats(this.palette).nose
       );
       pivot.add(nail);
 
@@ -1052,6 +812,23 @@ export class FireworkItem {
       wheel.position.y = 0.035; // sit in front of the stake, off the nail
       pivot.add(wheel);
       this.wheel = wheel;
+      const sun = new THREE.Mesh(
+        cachedGeo('pwSun', () => new THREE.CylinderGeometry(0.054, 0.054, 0.025, 18)),
+        wrapMat
+      );
+      sun.position.y = 0.018;
+      wheel.add(sun);
+      const spokes = new THREE.Mesh(
+        cachedGeo('pwSpokes', () =>
+          mergeGeometries(
+            Array.from({ length: 6 }, (_, i) =>
+              new THREE.BoxGeometry(0.277, 0.009, 0.012).rotateY((Math.PI * i) / 6)
+            )
+          )
+        ),
+        FOIL
+      );
+      wheel.add(spokes);
 
       const rim = new THREE.Mesh(
         cachedGeo('pwrim', () => {
@@ -1059,7 +836,7 @@ export class FireworkItem {
           g.rotateX(Math.PI / 2); // torus lies in X-Z so it spins around Y
           return g;
         }),
-        TUBE_MAT,
+        FOIL
       );
       rim.scale.setScalar(t.wheelR);
       wheel.add(rim);
@@ -1067,17 +844,17 @@ export class FireworkItem {
       // driver motors mounted tangentially around the rim, plus an exhaust
       // anchor at each one's tail for flames and spark spray at runtime
       this.driverAnchors = [];
-      const driverGeo = cachedGeo('pwdriver', () => new THREE.CylinderGeometry(0.014, 0.014, 0.09, 8));
+      const driverGeo = cachedGeo('pwdriver', () => new THREE.CylinderGeometry(0.024, 0.024, 0.105, 12));
       for (let i = 0; i < t.drivers; i++) {
         const a = (i / t.drivers) * Math.PI * 2;
         const driver = new THREE.Mesh(driverGeo, wrapMat);
         driver.position.set(Math.cos(a) * t.wheelR, 0, Math.sin(a) * t.wheelR);
         driver.rotation.order = 'YXZ';
-        driver.rotation.y = -a;      // face the tube along the tangent
+        driver.rotation.y = -a; // face the tube along the tangent
         driver.rotation.x = Math.PI / 2;
         wheel.add(driver);
         const exhaust = new THREE.Object3D();
-        exhaust.position.y = -0.05;  // tail of the tube (local -Y = backward)
+        exhaust.position.y = -0.05; // tail of the tube (local -Y = backward)
         driver.add(exhaust);
         this.driverAnchors.push(exhaust);
       }
@@ -1090,7 +867,7 @@ export class FireworkItem {
     } else if (t.kind === 'candle') {
       const tube = new THREE.Mesh(
         cachedGeo('ctube', () => new THREE.CylinderGeometry(1, 1, 1, 16)),
-        wrapMat,
+        wrapMat
       );
       tube.scale.set(t.bodyR, t.bodyLen, t.bodyR);
       tube.position.y = t.bodyLen / 2;
@@ -1100,7 +877,7 @@ export class FireworkItem {
       // (scaled to zero until the first shot chars it)
       const sleeve = new THREE.Mesh(
         cachedGeo('charsleeve', () => new THREE.CylinderGeometry(1.025, 1.025, 1, 16, 1, true)),
-        CHAR_MAT,
+        CHAR_MAT
       );
       sleeve.scale.set(t.bodyR, 0.0001, t.bodyR);
       sleeve.position.y = t.bodyLen;
@@ -1115,16 +892,16 @@ export class FireworkItem {
       // The strand is a verlet rope simulated in WORLD space; the instanced
       // crackers live in a group whose world matrix is pinned to identity,
       // so the belt hangs, drapes and dances no matter where the root (the
-      // grab handle) goes. Idle in the crate it holds a flat-roll coil.
+      // grab handle) goes. Idle on the stand it holds a flat-roll coil.
       const NP = t.ropePoints;
       this.beltPts = [];
       for (let i = 0; i < NP; i++) {
         this.beltPts.push({ p: new THREE.Vector3(), pp: new THREE.Vector3() });
       }
       this.beltSeg = t.length / (NP - 1);
-      this.beltPinned = 0;     // rope point pinned to the hand while held
-      this.beltFrozen = true;  // crate state: hold the rolled-up coil shape
-      this.beltConsumed = 0;   // crackers eaten by the burn front (far end first)
+      this.beltPinned = 0; // rope point pinned to the hand while held
+      this.beltFrozen = true; // shelf state: hold the rolled-up coil shape
+      this.beltConsumed = 0; // crackers eaten by the burn front (far end first)
 
       this.strand = new THREE.Group();
       this.strand.matrixAutoUpdate = false;
@@ -1133,7 +910,8 @@ export class FireworkItem {
 
       const mesh = new THREE.InstancedMesh(
         cachedGeo('beltcracker', () => new THREE.CylinderGeometry(0.0085, 0.0085, 0.042, 6)),
-        BELT_MAT, t.crackers,
+        BELT_MAT,
+        t.crackers
       );
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.frustumCulled = false;
@@ -1167,7 +945,7 @@ export class FireworkItem {
       // unfreezes (grabbed or lit), like the paper it is
       const band = new THREE.Mesh(
         cachedGeo('beltband', () => new THREE.CylinderGeometry(1, 1, 1, 16, 1, true)),
-        wrapMat,
+        wrapMat
       );
       band.scale.set(0.081, 0.034, 0.081);
       band.position.y = 0.024;
@@ -1176,13 +954,13 @@ export class FireworkItem {
       this.beltBand = band;
 
       this.grabY = 0.02; // reach is per-rope-point — see grabDistance in input.js
-      this.fuseBase = new THREE.Vector3();       // both repositioned every
+      this.fuseBase = new THREE.Vector3(); // both repositioned every
       this.fuseTip = new THREE.Vector3(0, -0.045, 0); // frame to the strand's far end
       this._initCoil();
     } else if (t.kind === 'cake') {
       const box = new THREE.Mesh(
         cachedGeo('cakebox', () => new THREE.BoxGeometry(1, 1, 1)),
-        wrapMat,
+        wrapMat
       );
       box.scale.set(t.boxW, t.boxH, t.boxW);
       box.position.y = t.boxH / 2;
@@ -1208,9 +986,12 @@ export class FireworkItem {
     }
 
     // items throw moon shadows like everything else on the sand — and catch
-    // each other's (a rocket shades the crate straw it leans on)
+    // each other's (a rocket shades the shelf below it)
     root.traverse((o) => {
-      if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; }
+      if (o.isMesh) {
+        o.castShadow = true;
+        o.receiveShadow = true;
+      }
     });
 
     // the fuse cord: a real braided tube (1-px lines vanish at fuse-lighting
@@ -1218,20 +999,42 @@ export class FireworkItem {
     // cached unit geometry: live cord base->burn front, charred remnant
     // burn front->tip. Both are restretched every frame by _updateFuse.
     this.fuseLive = new THREE.Mesh(
-      cachedGeo('fusetube', () => new THREE.TubeGeometry(
-        new THREE.CatmullRomCurve3([
-          new THREE.Vector3(0, 0, 0), new THREE.Vector3(0.004, 0.33, 0.002),
-          new THREE.Vector3(0.005, 0.66, -0.002), new THREE.Vector3(0, 1, 0),
-        ]), 7, 0.0016, 6, false)),
-      FUSE_MAT,
+      cachedGeo(
+        'fusetube',
+        () =>
+          new THREE.TubeGeometry(
+            new THREE.CatmullRomCurve3([
+              new THREE.Vector3(0, 0, 0),
+              new THREE.Vector3(0.004, 0.33, 0.002),
+              new THREE.Vector3(0.005, 0.66, -0.002),
+              new THREE.Vector3(0, 1, 0),
+            ]),
+            7,
+            0.0036,
+            6,
+            false
+          )
+      ),
+      FUSE_MAT
     );
     this.fuseChar = new THREE.Mesh(
-      cachedGeo('fusechartube', () => new THREE.TubeGeometry(
-        new THREE.CatmullRomCurve3([
-          new THREE.Vector3(0, 0, 0), new THREE.Vector3(0.006, 0.4, 0.003),
-          new THREE.Vector3(0.002, 0.75, -0.004), new THREE.Vector3(-0.004, 1, 0),
-        ]), 7, 0.001, 6, false)),
-      FUSE_CHAR_MAT,
+      cachedGeo(
+        'fusechartube',
+        () =>
+          new THREE.TubeGeometry(
+            new THREE.CatmullRomCurve3([
+              new THREE.Vector3(0, 0, 0),
+              new THREE.Vector3(0.006, 0.4, 0.003),
+              new THREE.Vector3(0.002, 0.75, -0.004),
+              new THREE.Vector3(-0.004, 1, 0),
+            ]),
+            7,
+            0.001,
+            6,
+            false
+          )
+      ),
+      FUSE_CHAR_MAT
     );
     this.fuseLive.castShadow = false;
     this.fuseChar.castShadow = false;
@@ -1244,10 +1047,17 @@ export class FireworkItem {
 
     // the tip bead: pale so an unlit fuse is findable by moonlight, blooming
     // hot while burning, and warming under a hovering torch flame (fuseGlow)
-    this.fuseTipSprite = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: fuseTipTexture(), transparent: true, opacity: 0.14, depthWrite: false,
-      blending: THREE.AdditiveBlending, color: 0xd8d2b8, fog: false,
-    }));
+    this.fuseTipSprite = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: fuseTipTexture(),
+        transparent: true,
+        opacity: 0.14,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        color: 0xd8d2b8,
+        fog: false,
+      })
+    );
     this.fuseTipSprite.scale.setScalar(0.014);
     this.fuseAnchor.add(this.fuseTipSprite);
     this._updateFuse();
@@ -1257,7 +1067,10 @@ export class FireworkItem {
   _fuseSeg(mesh, from, to, hidden) {
     _fv1.subVectors(to, from);
     const len = _fv1.length();
-    if (len < 0.004 || hidden) { mesh.visible = false; return; }
+    if (len < 0.004 || hidden) {
+      mesh.visible = false;
+      return;
+    }
     mesh.visible = true;
     mesh.position.copy(from);
     mesh.quaternion.setFromUnitVectors(UP, _fv1.multiplyScalar(1 / len));
@@ -1272,7 +1085,10 @@ export class FireworkItem {
     this._fuseSeg(this.fuseLive, this.fuseBase, anchor, hidden);
     this._fuseSeg(this.fuseChar, anchor, this.fuseTip, hidden);
     const tip = this.fuseTipSprite;
-    if (hidden) { tip.visible = false; return; }
+    if (hidden) {
+      tip.visible = false;
+      return;
+    }
     tip.visible = true;
     const glow = clamp(this.fuseGlow ?? 0, 0, 1);
     if (this.fuseRemaining > 0) {
@@ -1287,8 +1103,8 @@ export class FireworkItem {
       tip.scale.setScalar(0.014 + glow * 0.012);
     } else {
       tip.material.color.setHex(0xd8d2b8);
-      tip.material.opacity = 0.14;
-      tip.scale.setScalar(0.014);
+      tip.material.opacity = 0.65;
+      tip.scale.setScalar(0.033);
     }
   }
 
@@ -1297,7 +1113,7 @@ export class FireworkItem {
   }
 
   // Rolled-up belt: a flat spiral (how the real things ship), in root-local
-  // coords, stamped to world every frame while the item idles in the crate.
+  // coords, stamped to world every frame while the item idles on the stand.
   _initCoil() {
     this.beltCoil = [];
     const NP = this.beltPts.length;
@@ -1305,9 +1121,7 @@ export class FireworkItem {
     for (let i = 0; i < NP; i++) {
       const k = i / (NP - 1);
       const r = 0.022 + 0.052 * k;
-      this.beltCoil.push(new THREE.Vector3(
-        Math.cos(theta) * r, 0.016 + k * 0.012, Math.sin(theta) * r,
-      ));
+      this.beltCoil.push(new THREE.Vector3(Math.cos(theta) * r, 0.016 + k * 0.012, Math.sin(theta) * r));
       theta += this.beltSeg / r;
     }
   }
@@ -1320,10 +1134,14 @@ export class FireworkItem {
     if (!this.beltPts) return;
     if (grabPoint) _bp.copy(grabPoint);
     else holderObject.getWorldPosition(_bp);
-    let best = 0, bestD = Infinity;
+    let best = 0,
+      bestD = Infinity;
     for (let i = 0; i < this.beltPts.length; i++) {
       const d = this.beltPts[i].p.distanceToSquared(_bp);
-      if (d < bestD) { bestD = d; best = i; }
+      if (d < bestD) {
+        bestD = d;
+        best = i;
+      }
     }
     this.beltPinned = best;
     this.root.position.set(0, 0, 0);
@@ -1367,7 +1185,7 @@ export class FireworkItem {
         this._coilStamped = true;
       }
       if (this.state !== 'idle' || this.holder) this.beltFrozen = false;
-      else if (!moved) return; // static coil in the crate: nothing to update
+      else if (!moved) return; // static coil on the stand: nothing to update
     } else {
       const h = Math.min(dt, 0.033);
       const g = 9.81 * h * h;
@@ -1377,7 +1195,9 @@ export class FireworkItem {
         const vy = (pt.p.y - pt.pp.y) * 0.985;
         const vz = (pt.p.z - pt.pp.z) * 0.985;
         pt.pp.copy(pt.p);
-        pt.p.x += vx; pt.p.y += vy - g; pt.p.z += vz;
+        pt.p.x += vx;
+        pt.p.y += vy - g;
+        pt.p.z += vz;
       }
       const held = !!this.holder;
       const pin = this.beltPinned;
@@ -1390,10 +1210,11 @@ export class FireworkItem {
       }
       for (let iter = 0; iter < 7; iter++) {
         for (let i = 0; i < NP - 1; i++) {
-          const a = pts[i], b = pts[i + 1];
+          const a = pts[i],
+            b = pts[i + 1];
           _bd.subVectors(b.p, a.p);
           const d = _bd.length() || 1e-6;
-          const corr = (d - this.beltSeg) / d * 0.5;
+          const corr = ((d - this.beltSeg) / d) * 0.5;
           if (held && i === pin) b.p.addScaledVector(_bd, -corr * 2);
           else if (held && i + 1 === pin) a.p.addScaledVector(_bd, corr * 2);
           else {
@@ -1425,7 +1246,8 @@ export class FireworkItem {
     _bp.copy(endW);
     this.root.worldToLocal(_bp);
     this.fuseBase.copy(_bp);
-    _bp.copy(endW); _bp.y -= 0.045;
+    _bp.copy(endW);
+    _bp.y -= 0.045;
     this.root.worldToLocal(_bp);
     this.fuseTip.copy(_bp);
     if (!this.isLit) this.fuseAnchor.position.copy(this.fuseTip);
@@ -1454,9 +1276,13 @@ export class FireworkItem {
       _bn.normalize();
       const side = k % 2 ? 1 : -1;
       // lean ~50° off the cord, alternating sides — the braided look
-      _bd.copy(_bt).multiplyScalar(0.62).addScaledVector(_bn, side * 0.78).normalize();
+      _bd
+        .copy(_bt)
+        .multiplyScalar(0.62)
+        .addScaledVector(_bn, side * 0.78)
+        .normalize();
       _bq.setFromUnitVectors(UP, _bd);
-      _bp.addScaledVector(_bn, side * 0.010);
+      _bp.addScaledVector(_bn, side * 0.01);
       _bm.compose(_bp, _bq, _bs.setScalar(scale));
       mesh.setMatrixAt(k, _bm);
     }
@@ -1480,7 +1306,11 @@ export class FireworkItem {
     this.fuseRemaining = this.type.fuseTime;
     const sys = this.system;
     this.sounds.fuse = sys.audio.play('fuse', this.fuseWorldPos(_v1), {
-      gain: 0.8, loop: true, refDistance: 0.6, send: 0.1, hrtf: true,
+      gain: 0.8,
+      loop: true,
+      refDistance: 0.6,
+      send: 0.1,
+      hrtf: true,
     });
     // a burning fuse really lights the tube and the hand around it
     sys.fuseLights?.acquire(this);
@@ -1532,7 +1362,10 @@ export class FireworkItem {
 
     // stale throw state can't survive a plant or a re-grab: the integrator
     // only ever owns an item that is actually loose in the air
-    if (this.vel && (this.holder || this.state === 'planted' || this.state === 'idle' || this.state === 'held')) {
+    if (
+      this.vel &&
+      (this.holder || this.state === 'planted' || this.state === 'idle' || this.state === 'held')
+    ) {
       this.vel = null;
       this.angVel = null;
       this._bounced = this._grounded = false;
@@ -1543,8 +1376,11 @@ export class FireworkItem {
     // full 3D tumble when the release handed over a velocity (input sets
     // item.vel/item.angVel — see the hand-off contract); the legacy straight
     // drop when it didn't
-    if (!this.beltPts && !this.holder
-      && (this.state === 'lying' || this.state === 'active' || this.state === 'spent')) {
+    if (
+      !this.beltPts &&
+      !this.holder &&
+      (this.state === 'lying' || this.state === 'active' || this.state === 'spent')
+    ) {
       if (this.vel) {
         this._integrateFlight(dt, time);
       } else if (this.fallVel !== 0) {
@@ -1558,7 +1394,7 @@ export class FireworkItem {
             // unlit items topple flat; active ones stay as they landed
             this.root.quaternion.setFromAxisAngle(
               _v2.set(Math.random() - 0.5, 0, Math.random() - 0.5).normalize(),
-              Math.PI / 2 * 0.96,
+              (Math.PI / 2) * 0.96
             );
           }
           sys.audio.play('thud', this.root.position, { gain: 0.7, refDistance: 1.5 });
@@ -1653,7 +1489,8 @@ export class FireworkItem {
           this._thudT = time;
           sys.audio.play('thud', base, {
             gain: clamp(0.25 + impact * 0.11, 0.3, 1.1),
-            refDistance: 1.5, rate: randRange(0.92, 1.12),
+            refDistance: 1.5,
+            rate: randRange(0.92, 1.12),
           });
           if (impact > 3.2) {
             sys._groundSplash(base, _c1.set(0xc9a06a), Math.min(1.1, impact / 9));
@@ -1663,8 +1500,7 @@ export class FireworkItem {
     }
 
     // slow and grounded: pick the rest pose and ease into it
-    if (this._grounded && v.lengthSq() < 0.09
-      && (!this.angVel || this.angVel.lengthSq() < 0.5)) {
+    if (this._grounded && v.lengthSq() < 0.09 && (!this.angVel || this.angVel.lengthSq() < 0.5)) {
       if (this.state === 'active') {
         // an erupting piece stays exactly as it landed — a fountain on its
         // side hosing sparks across the sand is the whole reward
@@ -1823,8 +1659,8 @@ export class FireworksSystem {
     slot.light.intensity = 0;
   }
 
-  createItem(typeName) {
-    const item = new FireworkItem(typeName, this);
+  createItem(typeName, stocked = false) {
+    const item = new FireworkItem(typeName, this, stocked);
     this.items.add(item);
     this.scene.add(item.root);
     return item;
@@ -1834,7 +1670,6 @@ export class FireworksSystem {
     item.extinguishSounds();
     this.fuseLights.release(item);
     item.fuseTipSprite?.material.dispose(); // per-item (opacity varies); texture is shared
-    if (item.wrapMat) item.wrapMat.userData.refs = Math.max(0, (item.wrapMat.userData.refs ?? 1) - 1);
     item.dispose?.();
     // never leave a hand pointing at a despawned item — that hand could
     // otherwise never grab again
@@ -2053,7 +1888,7 @@ export class FireworksSystem {
       old.mesh.removeFromParent();
     }
     const mesh = new THREE.Mesh(
-      cachedGeo('stick', () => new THREE.CylinderGeometry(0.004, 0.004, 1, 8)),
+      cachedGeo('stick', () => new THREE.CylinderGeometry(0.01, 0.011, 1, 10)),
       CHAR_MAT,
     );
     mesh.scale.y = stickLen;

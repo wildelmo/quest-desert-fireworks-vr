@@ -75,21 +75,12 @@ try {
     }
     checks.randomizedLifetimesNeverCulled = safe;
 
-    const col = world.colossus;
-    col.forcePhase('glory'); col.forceOverdrive(1);
-    const measure = (pos, time) => {
-      audio.listenerPos.copy(pos);
-      const before = pool.cursor;
-      for (let i = 0; i < 216; i++) col.update(1 / 72, time + i / 72);
-      return (pool.cursor - before + pool.capacity) % pool.capacity;
-    };
-    const far = measure(new THREE.Vector3(0, 1.6, 0), 10);
-    const near = measure(col.group.position.clone().add(new THREE.Vector3(0, 60, 10)), 13);
-    checks.distantWheelUsesFewerParticles = far < near * 0.6;
-    checks.wheelStillTurns = col.state.angle > 0 && col.state.omega > 0;
-    const size = new THREE.Box3().setFromObject(col.wheel).getSize(new THREE.Vector3());
-    checks.wheelKept = Math.max(size.x, size.y) > 95;
-    return { checks, farParticles: far, nearParticles: near,
+    const slots = world.restocker.slots;
+    checks.standReady = slots.length === 9 && slots.every(s => s.item?.state === 'idle');
+    checks.uniqueSelection = new Set(slots.map(s => s.item?.typeName)).size === 9;
+    checks.wheelRemoved = !world.colossus && world.detonators.length === 1;
+    checks.exitVisible = world.exitBoard.visible && world.exitBoard.name === 'Exit flag';
+    return { checks,
       startupSubmittedSlots: pool.points.geometry.drawRange.count, poolCapacity: pool.capacity };
   });
   console.log(JSON.stringify(result, null, 2));
@@ -105,7 +96,7 @@ try {
   });
   assert.equal(settings.xrScale, 1);
   assert.equal(settings.shadows, true);
-  console.log('PASS: less rendering work, wheel preserved, and no live/future particles trimmed.');
+  console.log('PASS: less rendering work, stand ready, and no live/future particles trimmed.');
 } finally {
   await browser?.close();
   server?.kill();

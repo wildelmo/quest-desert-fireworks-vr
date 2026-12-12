@@ -30,6 +30,7 @@ try {
         const t = fireworks.time + 0.025;
         world.update(0.025, t);
         fireworks.update(0.025, t);
+        window.__app.interactions.update(0.025, t);
         director.update();
         stage.update();
       }
@@ -83,12 +84,7 @@ try {
   assert.equal(await page.evaluate(() => window.__app.world.show.running), false);
   await page.keyboard.press('Escape');
   await click('#btn-desktop');
-  // "Explore camp" is normally hidden on touch devices. Emulate a desktop
-  // embedded in a preview that has disabled the Pointer Lock API.
-  await page.evaluate(() => {
-    window.__app.renderer.domElement.requestPointerLock = undefined;
-    document.querySelector('#camp').click();
-  });
+  await page.evaluate(() => document.querySelector('#camp').click());
   await page.mouse.move(300, 200);
   await page.mouse.down();
   await page.mouse.move(450, 135);
@@ -100,6 +96,68 @@ try {
       () => !document.querySelector('#overlay').inert && !window.__app.interactions.desktop.enabled
     )
   );
+  await click('#btn-sandbox');
+  await advance(0.1);
+  const aim = (key) =>
+    page.evaluate((key) => {
+      const { camera, world, interactions, THREE } = window.__app;
+      const pos = new THREE.Vector3();
+      if (key === 'exit') world.exitBoard.getWorldPosition(pos);
+      else if (key === 'planted') {
+        const item = [...interactions.fireworks.items].find((i) => i.state === 'planted' && !i.isLit);
+        item.root.localToWorld(pos.set(0, item.grabY, 0));
+      } else if (typeof key === 'number') pos.copy(interactions.pads[key].position);
+      else {
+        const item = world.restocker.slots.find((s) => s.anchor.name === key).item;
+        item.root.localToWorld(pos.set(0, item.grabY, 0));
+      }
+      pos.project(camera);
+      return [((pos.x + 1) * innerWidth) / 2, ((1 - pos.y) * innerHeight) / 2];
+    }, key);
+  for (const [i, type] of ['rocketGrand', 'rocketLarge'].entries()) {
+    await page.mouse.click(...(await aim(type)));
+    await advance(0.1);
+    assert.equal(await page.evaluate(() => window.__app.interactions.desktop.held?.typeName), type);
+    await page.touchscreen.tap(...(await aim(i)));
+    await advance(0.1);
+    assert.equal(await page.evaluate(() => window.__app.interactions.desktop.held), null);
+  }
+  await advance(1.9);
+  assert.equal(
+    await page.evaluate(() =>
+      window.__app.world.restocker.slots.every((s) => s.item?.typeName === s.anchor.name)
+    ),
+    true
+  );
+  const count = () =>
+    page.evaluate(
+      () => [...window.__app.fireworks.items].filter((i) => i.state === 'planted' && i.isLit).length
+    );
+  await click('#light-row');
+  assert.equal(await count(), 1);
+  await advance(0.6);
+  assert.equal(await count(), 2);
+  await advance(4);
+  assert.ok(await page.evaluate(() => window.__app.interactions.desktop.pitch > 0.55));
+  await click('#face-stand');
+  await page.touchscreen.tap(...(await aim('exit')));
+  assert.equal(await page.evaluate(() => document.querySelector('#overlay').inert), false);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await click('#btn-sandbox');
+  await advance(0.3);
+  for (const target of ['rocketGrand', 'exit', 0, 1, 2]) {
+    const [x, y] = await aim(target);
+    assert.ok(x > 0 && x < 390 && y > 0 && y < 844, 'outside portrait frame: ' + target);
+  }
+  await page.touchscreen.tap(...(await aim('rocketGrand')));
+  await advance(0.1);
+  assert.equal(await page.evaluate(() => window.__app.interactions.desktop.held?.typeName), 'rocketGrand');
+  await page.touchscreen.tap(...(await aim(2)));
+  await advance(0.1);
+  await page.touchscreen.tap(...(await aim('planted')));
+  assert.equal(await count(), 1, 'light the farthest firework by touch');
+  await page.touchscreen.tap(...(await aim('exit')));
+  assert.equal(await page.evaluate(() => document.querySelector('#overlay').inert), false);
   assert.deepEqual(errors, []);
   console.log('PASS: touch, mouse, keyboard, loop playback, mute, watch, camp, and return to menu.');
 } finally {

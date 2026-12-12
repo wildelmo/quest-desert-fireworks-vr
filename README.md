@@ -21,30 +21,35 @@ supports Meta Quest, desktop browsers and touch screens.
   chrysanthemums. Add your own shots during the performance. The controls fade
   after four seconds of inactivity. Move the pointer or tap to bring them back.
 - **Enter VR** appears in a WebXR browser on a secure origin. The headset starts
-  in camp with the crate and torch in reach. Point an empty hand up and squeeze
+  at the stand with a torch in reach. Point an empty hand up and squeeze
   either trigger to launch. Hold to sweep out a volley. **A** selects the next
   effect, **X** the previous one and **B** starts or stops the show.
-- **Explore camp** in desktop free play gives you the original walkable campsite.
-  Take a rocket from the crate, plant it at an angle in the sand and touch the torch
-  flame to the fuse. Use **M** to return to the title.
+- **Sandbox** opens the stand on desktop and touch screens. Pick a piece or its
+  nameplate, tap a gold ring or an open patch of sand, then tap the placed firework
+  to light it. Plant two or more to unlock **Light all**. The camera follows a rising
+  rocket on these screens. Drag to take control or use **Face stand** to come back.
+  The red **EXIT** flag returns to the title.
 
 The display includes bright flashes and loud reports. Start with a low headphone volume.
 
-## What's in the crate
+## The Desert Bloom stand
 
-| Item | What it does |
+![The lantern, two-tier stand and red exit flag beside the lake](docs/stand.jpg)
+
+Each piece returns to its own spot. The color and emblem on a rocket identify the effect.
+The show and quick-launch mode still use the full library of patterns.
+
+| Shelf label | Effect |
 | --- | --- |
-| **Bottle Rocket** | small, quick, snappy pop — sometimes a ghost shell that changes color mid-air, a frantic **bee swarm**, or **dragon eggs** that hatch in crackling flashes |
-| **Sky Rocket** | the classic — peony, dahlia, ring, Saturn, willow, crossette, ghost… plus leggy **spider shells**, **swimming fish stars**, and silver **tourbillon corkscrews** |
-| **Mammoth Rocket** | huge multi-break shells, palm bursts, kamuro crowns, drooping horsetails, spinning **farfalle butterflies**, a **strobe-willow** that falls as a blinking silver sea, serious bass |
-| **Grand Shell Rocket** | high, slow-opening display shells — gold kamuro, time-rain, falling leaves, ghost relays, the sky-filling **thousand-bloom**, a **corona** of secondary flowers, camera-facing **hearts / smileys / stars**, and the odd **parachute flare** that lights the dunes for fifteen seconds |
-| **Desert Bloom Fountain** | 10 seconds of color-shifting sparks and hiss |
-| **Roman Candle** | 8 comets — you can hold this one while it fires and aim it |
-| **Finale Cake** | 16-shot barrage with brocade crowns, serpent stars, and a triple-break finale |
-| **Firecracker Belt** | a three-foot braided belt of 96 crackers — ships as a flat scarlet roll, dangles from wherever you grab it, and once the fuse catches it rips end-to-end (RRRAHTAHTAHTAH), jumping and writhing and shredding red paper everywhere. Light it and *throw* it |
-
-Every shell picks a random effect and color palette, so no two are the same. The crate
-quietly restocks itself.
+| **Comet** | A quick scarlet dahlia |
+| **Orbit** | A turquoise Saturn ring |
+| **Crown** | A high gold crown with trailing embers |
+| **Nova** | A violet wave of 32 smaller flowers |
+| **Spinner** | A spinning pinwheel with four trails |
+| **Candle** | Eight comets |
+| **Bloom** | A fountain of sparks |
+| **Finale** | A 16-shot barrage |
+| **Crackers** | A red coil that unrolls in your hand. Tap to toss it and tap again to light it. |
 
 ## The detonator
 
@@ -65,42 +70,6 @@ sea; an accelerando of ripple chases; and then 2.5 seconds of dead black before 
 **SUPER GOLD WALL** — every pad, three altitude bands at once, twelve seconds of solid
 gold — capped by a thirty-salute ripple and three giant crowns, then a hard cut to
 black. The handle springs back up when the desert goes quiet, ready to go again.
-
-## The Colossus
-
-![the colossus](docs/colossus.png)
-
-Look west-northwest from camp — past the telegraph poles marching down the old
-service track — and there it is: **a grand fire-wheel on the scale of the London
-Eye**. A hundred and four meters of segmented lattice rim on a 68 m hub, A-frame
-legs, stay cables, eight car-sized rocket-driver pods, and two rings of gas
-lamps that wheel slowly against the stars. It runs its own program all night:
-the banks catch pair by pair with distant *whoomphs*, half a minute of shuddering
-take-up as the drive fights a hundred tons of inertia, then glory — and through
-glory the drivers keep throttling up, so it **never stops accelerating**: from a
-stately revolution every twenty seconds it winds all the way to a rev every five,
-the rim ripping past at 70 m/s, combed arcs of fire smearing into a full hoop of
-light, the dunes around its feet washed in whatever color it's burning, salutes
-cracking off the top of the arc. When the drivers die it freewheels in the dark
-for minutes, embers cooling on the pods.
-
-It's built to *feel* far and huge rather than just be large in world units:
-real distance (280 m — walking around camp barely moves it against the sky),
-its own gunpowder plume and dust bank to haze the far rim, a light-pollution
-halo, human-scale reference at its foot (a keeper's shed with one lit window),
-and true speed-of-sound audio — **from camp, a salute flashes a full beat
-before the boom arrives**. Walk the quarter mile and the roar turns from a
-bass mountain into a ripping furnace, the bearings groan under the load, and
-you have to crane your neck to find the top.
-
-Don't fancy the walk? A **glowing brass pull-ring** hangs under the trailhead
-sign — grab it (VR) or click it (desktop) and it whisks you out to stand at
-the wheel's feet in a flash of gold sparks, facing straight up at the arc. A
-waypost out there brings you home to camp the same way. And if you arrive to
-find the wheel burnt out and freewheeling in the dark, the **keeper's firing
-box** sits right by the landing spot, wired to the near leg: plunge it and
-the whole program kindles over again, bank by bank. It re-arms itself
-whenever the Colossus can take a light.
 
 ## Play it
 
@@ -127,6 +96,11 @@ The game is a static web page — WebXR needs a **secure (HTTPS) origin**, so ei
 - **B** — start or stop the display
 - **Y** — record, loop, clear
 
+- **Point and grip** — pull a piece from the stand. While holding the grip, point
+  at the sand and squeeze the trigger to plant at the mint ring. Release the grip
+  and point at the planted piece. Squeeze the trigger to light it. With multiple
+  pieces planted, aim at one and press **A** or **X** to light the row from left to right.
+- **Exit** — point at the red flag and squeeze the trigger, or reach out and grab it.
 - **Grip** (or trigger) — grab a firework / the torch; grab with the other hand to pass. A soft
   glow ring marks whatever your hand would take
 - **Release near the sand** — plants it at exactly the angle you're holding it (the ghost ring
@@ -143,10 +117,10 @@ The game is a static web page — WebXR needs a **secure (HTTPS) origin**, so ei
 ### On a desktop browser
 
 Run `npm start` and open <http://localhost:8080> (no HTTPS needed without a headset), or use the Pages URL.
-In **Explore camp**, use **WASD + mouse** to move, **E** to grab/drop, **scroll** to tilt a held firework, **click** to
-plant or light a fuse while holding the torch and **F** to launch a quick rocket.
-**Esc** releases the mouse. Drag to look if your browser blocks pointer lock.
-**M** returns to the title. In free play and show mode, use **Esc** or the back arrow.
+In **Sandbox**, drag to look, walk with **WASD**, press **E** to take or drop,
+scroll to tilt, and click to place or light. **L** lights a row, **R** returns
+to the stand, and **F** launches a quick rocket. **Esc** or **M** returns to
+the title. In free play and show mode, use **Esc** or the back arrow.
 
 For automated testing, `?autostart=desktop` opens camp directly and `?demo=1` launches random items.
 
@@ -225,14 +199,10 @@ To audition any recipe without a headset: `node tools/render-sounds.mjs out whoo
   campfire embers, dust motes, swaying scrub, even the gusting of the audio wind
   bed — and the sand remembers the night: scorch rings under pads and spent shells,
   embers that fall all the way back, charred husks and sticks, red paper litter.
-- The Colossus (`src/colossus.js`) is ~26 draw calls and ~12k triangles: every truss
-  member is an instanced bar, the marker lamps are two shader-driven point clouds,
-  and its fires ride the shared particle pool. Its spin integrates drive torque
-  against quadratic aero drag — with a throttle that winds up 16-fold across the
-  glory phase — so spin-up takes half a minute, the top speed takes most of a
-  minute more, and coast-down takes minutes. One permanent extra `PointLight` carries its glow, its roar/groans are
-  synthesized like everything else (`renderColossusLoop`, `renderGroan`), and a
-  steady fire-light slot in the particle shader lets it light its own smoke plume.
+- The stand batches its fixed geometry by material. Nine shared printed designs
+  cover every restock. Controller and desktop targeting use the same world-space
+  selection areas for the pieces and the shelf labels. The exit flag uses a
+  deforming mesh for both rendering and hit testing.
 - `tools/screenshot.mjs` is a headless QA harness (Playwright + SwiftShader) that loads
   the demo, verifies zero console errors, and captures screenshots.
 
@@ -242,10 +212,10 @@ To audition any recipe without a headset: `node tools/render-sounds.mjs out whoo
 npm ci             # development dependencies only
 npm start          # http://localhost:8080
 npm test           # audio, frame metrics, aiming, loops and trail lifetimes
-npm run test:stage # touch, mouse, keyboard, camp fallback and actual loop replay
+npm run test:stage # touch, mouse, keyboard, planting, volleys, exit flag and loop replay
 npm run test:effects # pattern geometry, delayed blooms, trails and emitter cleanup
 npm run test:quest # Quest 3 stereo, both controllers, triggers, grips, sticks and buttons
-npm run test:performance # rendering work, particle lifetimes, wheel density, XR settings
+npm run test:performance # rendering work, particle lifetimes, stand inventory, XR settings
 npm run test:audio:browser # real Web Audio stress + entire show/sandbox audio render
 node tools/show-test.mjs # cue timing, particle budgets, finale and reset (requires npm start)
 ```
@@ -258,7 +228,7 @@ delivery, visual scale, controller vibration and the stereo mix on physical hard
 
 The audio browser test starts its own local server and uses installed Chrome/Edge,
 `CHROMIUM_PATH`, or Playwright's Chromium. It runs the actual show, fireworks,
-ambient audio, and Colossus with the live admission policy enabled. It checks
+and ambient audio with the live admission policy enabled. It checks
 independently counted source allocations, cleanup, report coverage throughout
 the show, and the rendered output ceiling. Offline rendering verifies signal
 and resource bounds; listening on the Quest is still needed to validate device
@@ -269,8 +239,7 @@ VR defaults favor steady frame delivery: the eye buffers render at 90% per
 dimension (19% fewer pixels), with dynamic moon shadows disabled in immersive
 VR. `?xrScale=1&shadows=1` restores full resolution and shadows. Desktop rendering
 keeps shadows. Foveation remains off to avoid the visible tile boundaries on
-the wheel's thin lattice. The wheel keeps its full geometry and close-up fire,
-with reduced sparks/smoke at a distance. The shared particle pool trims unused
+the thin firework trails. The shared particle pool trims unused
 and expired ends from its submitted draw range, retaining future-born effects.
 
 `window.__app.getPerformance()` reports recent frame-interval and CPU submission

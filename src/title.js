@@ -1,7 +1,8 @@
 // A still life at the edge of the lake. These close-up models are for the
-// title camera only. The real crate and its inventory stay at camp.
+// title camera only. The playable stand and its inventory stay at camp.
 import * as THREE from 'three';
 import { mulberry32 } from './utils.js';
+import { addRocketModel, ITEM_TYPES } from './fireworks.js';
 
 function texture(paint) {
   const c = document.createElement('canvas');
@@ -14,42 +15,6 @@ function texture(paint) {
   return tex;
 }
 
-function wrapper(color, stripe) {
-  return texture((g) => {
-    g.fillStyle = color;
-    g.fillRect(0, 0, 512, 512);
-    g.fillStyle = '#fff1cc';
-    if (stripe) {
-      for (let y = -420; y < 512; y += 114) {
-        g.beginPath();
-        g.moveTo(0, y);
-        g.lineTo(512, y + 342);
-        g.lineTo(512, y + 388);
-        g.lineTo(0, y + 46);
-        g.fill();
-      }
-    } else {
-      for (let y = 0; y < 4; y++)
-        for (let x = 0; x < 4; x++) {
-          g.beginPath();
-          for (let k = 0; k < 10; k++) {
-            const a = (k * Math.PI) / 5,
-              r = k % 2 ? 16 : 38;
-            g.lineTo(x * 128 + (y % 2) * 64 + r * Math.sin(a), 114 + y * 96 - r * Math.cos(a));
-          }
-          g.fill();
-        }
-    }
-    for (const y of [0, 456]) {
-      g.fillStyle = '#19212b';
-      g.fillRect(0, y, 512, 56);
-      g.fillStyle = '#ffb147';
-      g.fillRect(0, y + 7, 512, 6);
-      g.fillRect(0, y + 24, 512, 22);
-    }
-  });
-}
-
 function makeKit() {
   const group = new THREE.Group();
   const random = mulberry32(1183);
@@ -57,8 +22,6 @@ function makeKit() {
     new THREE.MeshStandardMaterial({ color, metalness, roughness: 0.38 });
   const iron = paint(0x342829, 0.45),
     bronze = paint(0xba722c, 0.55);
-  const red = paint(0xc42017, 0.22),
-    blue = paint(0x184286, 0.2);
   const wood = new THREE.MeshStandardMaterial({
     roughness: 0.84,
     map: texture((g) => {
@@ -93,31 +56,29 @@ function makeKit() {
       mesh(crate, new THREE.SphereGeometry(0.014, 10, 8), bronze, side * 0.36, y, 0.283);
   }
   box(crate, iron, 0, 0.365, 0, 0.79, 0.04, 0.46);
-  const papers = [
-    new THREE.MeshStandardMaterial({ map: wrapper('#cc1b11', true) }),
-    new THREE.MeshStandardMaterial({ map: wrapper('#153878', false) }),
-  ];
-  for (const [x, z, y, angle, k, s] of [
-    [-0.24, -0.1, 0.89, 0.32, 0, 0.86],
-    [-0.05, 0.04, 1.04, 0.11, 1, 1.05],
-    [0.22, -0.08, 0.96, -0.26, 0, 1],
-    [0.22, 0.1, 0.75, -0.42, 1, 0.78],
-    [-0.22, 0.12, 0.72, 0.32, 0, 0.66],
+  for (const [x, z, y, angle, type, scale] of [
+    [-0.24, -0.1, 0.89, 0.32, 'rocketSmall', 1.25],
+    [-0.05, 0.04, 1.04, 0.11, 'rocketGrand', 1.05],
+    [0.22, -0.08, 0.975, -0.26, 'rocketLarge', 1.11],
+    [0.22, 0.1, 0.735, -0.42, 'rocketMed', 1.08],
   ]) {
     const stick = new THREE.Group();
     crate.add(stick);
     stick.position.set(x, 0.41, z);
     stick.rotation.z = angle;
     const h = y - 0.41;
-    cyl(stick, wood, 0, h / 2, 0, 0.012, h);
-    cyl(stick, papers[k], 0, h, 0, 0.085 * s, 0.36 * s);
-    cyl(stick, bronze, 0, h + 0.18 * s, 0, 0.117 * s, 0.018);
-    cyl(stick, k ? blue : red, 0, h + 0.297 * s, 0, 0.002, 0.232 * s, 0.12 * s);
-    cyl(stick, bronze, 0, h + 0.2 * s, 0, 0.105 * s, 0.016, 0.114 * s);
+    const model = new THREE.Group();
+    const { stickLen, bodyLen } = ITEM_TYPES[type];
+    model.position.y = h - (stickLen - bodyLen / 2) * scale;
+    model.rotation.y = -0.24;
+    model.scale.setScalar(scale);
+    addRocketModel(model, type);
+    stick.add(model);
+    const bottom = h - bodyLen * scale / 2;
     const fuse = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(0, h - 0.18 * s, 0),
-      new THREE.Vector3(-0.06, h - 0.21 * s, 0.03),
-      new THREE.Vector3(-0.07, h - 0.27 * s, 0.07),
+      new THREE.Vector3(0, bottom, 0),
+      new THREE.Vector3(-0.06, bottom - 0.03, 0.03),
+      new THREE.Vector3(-0.07, bottom - 0.09, 0.07),
     ]);
     mesh(stick, new THREE.TubeGeometry(fuse, 10, 0.005, 6), paint(0x486337), 0, 0, 0);
   }

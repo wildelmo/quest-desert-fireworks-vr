@@ -1,7 +1,7 @@
 {
   "name": "quest-desert-fireworks-vr",
   "version": "1.0.0",
-  "description": "A WebXR fireworks sandbox for Meta Quest 3: a desert at night, an endless crate of fireworks, and very big booms.",
+  "description": "A WebXR fireworks sandbox for Meta Quest 3: a desert at night, a stand full of fireworks, and very big booms.",
   "type": "module",
   "scripts": {
     "test": "node --test tools/audio-budget.test.mjs tools/frame-metrics.test.mjs tools/conductor.test.mjs",

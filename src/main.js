@@ -8,7 +8,6 @@ import { ParticlePool } from './particles.js';
 import { AudioEngine } from './audio.js';
 import { FireworksSystem } from './fireworks.js';
 import { createWorld } from './world.js';
-import { COLOSSUS_POS } from './colossus.js';
 import { Interactions, XRHand, DesktopControls } from './input.js';
 import { WIND } from './wind.js';
 import { randRange, randPick, clamp } from './utils.js';
@@ -40,7 +39,7 @@ renderer.xr.setFramebufferScaleFactor(Number.isFinite(xrScale) ? clamp(xrScale, 
 // fixed foveated rendering OFF by default (three.js defaults it to 1.0):
 // FFR's screen-fixed tile boundaries are glaring on this content — thin
 // bright lattice and soft glows on near-black sky — showing up as a dark
-// seam that sweeps the Colossus when you tilt your head, and a vertical
+// seam that sweeps the scene when you tilt your head, and a vertical
 // resolution step at the lens edge. Use uniform resolution scaling above
 // for headroom; ?foveation=0..1 opts back in if desired.
 const foveation = parseFloat(params.get('foveation'));
@@ -71,7 +70,7 @@ scene.background = new THREE.Color(0x04050c);
 const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.05, 4000);
 
 const player = new THREE.Group();       // the rig locomotion moves
-player.position.set(-0.7, 0, 0.2);      // spawn right by the supply crate
+player.position.set(-0.7, 0, 0.2);      // spawn by the stand
 player.add(camera);
 camera.position.set(0, 1.65, 0);        // desktop eye height; XR overrides
 scene.add(player);
@@ -83,6 +82,7 @@ window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
   if (attract.active) title.layout();
   if (stage.active) stage.layout();
+  if (interactions.desktop?.enabled) interactions.desktop.resize();
 });
 
 // ---------------------------------------------------------------------------
@@ -114,7 +114,7 @@ const fullBtn = document.querySelector('#full-btn');
 const help = document.querySelector('#help');
 const director = new Conductor(fireworks, world);
 interactions.director = director;
-const stage = setupStage(interactions, director, () => startDesktop(true), exit);
+const stage = setupStage(interactions, director, startDesktop, exit);
 const attract = { active:false, enabled:!params.get('demo') && !params.get('autostart') };
 let title;
 
@@ -220,19 +220,18 @@ btnVR.onclick = async () => {
   } finally { btnVR.disabled = false; }
 };
 
-function startDesktop(withPointerLock) {
+function startDesktop() {
   enter();
   utilities.hidden = true;
   if (params.get('demo')) return;
   interactions.desktop ??= new DesktopControls(interactions);
-  interactions.desktop.yaw = interactions.desktop.pitch = 0;
   interactions.desktop.enable();
-  if (withPointerLock) interactions.desktop.lockMouse();
 }
 function play(show) {
   enter();
   stage.enter(show);
 }
+document.querySelector('#btn-sandbox').onclick = startDesktop;
 btnDesktop.onclick = () => play(false);
 document.querySelector('#btn-show').onclick = () => play(true);
 function exit() {
@@ -240,7 +239,6 @@ function exit() {
   if (interactions.desktop?.enabled) {
     if (interactions.desktop.held) interactions.desktop.toggleGrab();
     interactions.desktop.disable();
-    document.exitPointerLock?.();
   }
   // Automated desktop launches skip the title only on first load.
   attract.enabled = true;
@@ -282,12 +280,6 @@ if (params.get('demo')) {
   // nearly overhead, so the default horizon view never catches them in
   // screenshots
   if (params.get('look') === 'up') camera.rotation.x = 1.05;
-  // ?look=wheel aims at the Colossus for screenshots of the big fire-wheel
-  if (params.get('look') === 'wheel') {
-    player.rotation.y = Math.atan2(-COLOSSUS_POS.x, -COLOSSUS_POS.z);
-    camera.rotation.x = 0.12;
-    demo.orbit = false;
-  }
 }
 
 const _demoQ = new THREE.Quaternion();
@@ -308,7 +300,7 @@ function demoUpdate(dt, time) {
 
 // autostart hooks for automated testing
 if (params.get('autostart') === 'desktop' || params.get('demo')) {
-  setTimeout(() => startDesktop(false), 50);
+  setTimeout(() => startDesktop(), 50);
 }
 
 // expose for tests / tinkering

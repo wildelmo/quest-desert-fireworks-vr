@@ -80,6 +80,55 @@ try {
     checks.loop = director.mode === 'playing' && director.cues.length > 0;
     await tap(left, 4);
     checks.clear = director.mode === 'idle' && director.cues.length === 0;
+    // Drive the rack entirely through Touch poses and real button edges.
+    const lookAt = async (point) => {
+      const target = player.worldToLocal(point.clone());
+      await remote('look_at', { device: right, target });
+      await step();
+    };
+    const select = async () => {
+      await remote('set_select_value', { device: right, value: 1 });
+      await step();
+      await remote('set_select_value', { device: right, value: 0 });
+      await step();
+    };
+    const slot = world.restocker.slots.find((s) => s.anchor.name === 'rocketGrand');
+    const item = slot.item;
+    await lookAt(item.root.localToWorld(new THREE.Vector3(0, item.grabY, 0)));
+    checks.focus = hand('right')._hoverItem === item;
+    await button(right, 1, 1);
+    await step();
+    checks.pull = hand('right').held === item;
+    await lookAt(interactions.pads[0].position);
+    checks.preview = !!hand('right').landing;
+    await select();
+    checks.place = item.state === 'planted' && !hand('right').held;
+    await button(right, 1, 0);
+    await step();
+    if (checks.place) {
+      await lookAt(item.root.localToWorld(new THREE.Vector3(0, item.grabY, 0)));
+      await select();
+      checks.light = item.isLit;
+    } else checks.light = false;
+    const pair = [];
+    for (const [i, name] of ['rocketMed', 'rocketLarge'].entries()) {
+      const next = world.restocker.slots.find((s) => s.anchor.name === name).item;
+      await lookAt(next.root.localToWorld(new THREE.Vector3(0, next.grabY, 0)));
+      await button(right, 1, 1);
+      await step();
+      await lookAt(interactions.pads[i + 1].position);
+      await select();
+      await button(right, 1, 0);
+      await step();
+      pair.push(next);
+    }
+    checks.pairReady = pair.every((piece) => piece.state === 'planted' && !piece.isLit);
+    await lookAt(pair[1].root.localToWorld(new THREE.Vector3(0, pair[1].grabY, 0)));
+    await tap(right, 3);
+    const litAt = fireworks.time;
+    for (let i = 0; i < 50 && fireworks.time < litAt + 0.5; ++i) await step();
+    checks.lightAll = pair.every((piece) => piece.isLit);
+    console.log('Sandbox', JSON.stringify(checks));
     // Correct for the Touch profile's target-ray-to-grip offset.
     const home = world.torch.root.getWorldPosition(new THREE.Vector3());
     home.y += 0.43;
@@ -106,7 +155,14 @@ try {
     checks.show = world.show.running;
     await tap(right, 4);
     checks.stop = !world.show.running && world.detonator.armed;
-    await renderer.xr.getSession().end();
+    await lookAt(world.exitBoard.getWorldPosition(new THREE.Vector3()));
+    checks.flagTargeted = hand('right')._overExit;
+    console.log('Flag target', checks.flagTargeted);
+    await remote('set_select_value', { device: right, value: 1 });
+    for (let i = 0; i < 100 && renderer.xr.isPresenting; i++)
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    checks.exitFlag = !renderer.xr.isPresenting;
+    if (!checks.exitFlag) await renderer.xr.getSession()?.end();
     return checks;
   });
   console.log(result);

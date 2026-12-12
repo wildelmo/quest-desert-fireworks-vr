@@ -4,32 +4,35 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
   <title>Desert Fireworks VR</title>
-  <meta name="description" content="A WebXR fireworks sandbox for Meta Quest: a desert at night, an endless crate of fireworks, and very big booms.">
+  <meta name="description" content="A WebXR fireworks sandbox for Meta Quest: a desert at night, a stand full of fireworks, and very big booms.">
   <meta name="theme-color" content="#05060f">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎆</text></svg>">
   <!-- Version the entry point and changed modules so an existing Quest tab
        fetches this release instead of reusing cached implementation files. -->
   <link rel="preload" href="assets/fonts/anton.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="style.css?v=18">
+  <link rel="stylesheet" href="style.css?v=19">
   <script type="importmap">
     {
       "imports": {
         "three": "./lib/three.module.js",
-        "./src/conductor.js": "./src/conductor.js?v=18",
-        "./src/trails.js": "./src/trails.js?v=18",
-        "./src/title.js": "./src/title.js?v=18",
-        "./src/playa.js": "./src/playa.js?v=18",
-        "./src/shore.js": "./src/shore.js?v=18",
-        "./src/input.js": "./src/input.js?v=18",
-        "./src/sky.js": "./src/sky.js?v=18",
-        "./src/terrain.js": "./src/terrain.js?v=18",
-        "./src/world.js": "./src/world.js?v=18",
-        "./src/show.js": "./src/show.js?v=18",
-        "./src/audio.js": "./src/audio.js?v=18",
-        "./src/fireworks.js": "./src/fireworks.js?v=18",
-        "./src/particles.js": "./src/particles.js?v=18",
-        "./src/colossus.js": "./src/colossus.js?v=18",
-        "./src/frame-metrics.js": "./src/frame-metrics.js?v=18"
+        "./src/conductor.js": "./src/conductor.js?v=19",
+        "./src/trails.js": "./src/trails.js?v=19",
+        "./src/title.js": "./src/title.js?v=19",
+        "./src/playa.js": "./src/playa.js?v=19",
+        "./src/shore.js": "./src/shore.js?v=19",
+        "./src/input.js": "./src/input.js?v=19",
+        "./src/sky.js": "./src/sky.js?v=19",
+        "./src/terrain.js": "./src/terrain.js?v=19",
+        "./src/world.js": "./src/world.js?v=19",
+        "./src/show.js": "./src/show.js?v=19",
+        "./src/audio.js": "./src/audio.js?v=19",
+        "./src/fireworks.js": "./src/fireworks.js?v=19",
+        "./src/particles.js": "./src/particles.js?v=19",
+        "./src/stand.js": "./src/stand.js?v=19",
+        "./src/sandbox.js": "./src/sandbox.js?v=19",
+        "./src/collection.js": "./src/collection.js?v=19",
+        "./src/synth.js": "./src/synth.js?v=19",
+        "./src/frame-metrics.js": "./src/frame-metrics.js?v=19"
       }
     }
   </script>
@@ -41,6 +44,7 @@
     <symbol id="full" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></symbol>
     <symbol id="shrink" viewBox="0 0 24 24"><path d="M9 4v5H4m11-5v5h5M4 15h5v5m6 0v-5h5"/></symbol>
     <symbol id="rocket" viewBox="0 0 24 24"><path d="M6.5 12.5Q11 3 21 3q0 10-9.5 14.5zM9 9H5l-3 4 5 1m8 1v4l-4 3-1-5M7 17q-3 0-4 4 4-1 4-4Z"/><circle cx="15.6" cy="8.5" r="1.65"/></symbol>
+    <symbol id="case" viewBox="0 0 24 24"><path d="M3 8h18v12H3zM3 13h18M8 8V4h8v4M7 12v3m10-3v3"/></symbol>
     <symbol id="play" viewBox="0 0 24 24"><path d="M6.5 4.5q0-1.5 1.5-.7L20 11q1.4 1 0 2L8 20.2q-1.5.8-1.5-.7z"/></symbol>
     <symbol id="headset" viewBox="0 0 24 24"><path d="M3 6q9-2 18 0l1.4 10q-1 3-6 2l-3.5-3h-2L7.5 18q-5 1-6-2z"/><path d="M6 10h.1M18 10h.1"/></symbol>
     <symbol id="gamepad" viewBox="0 0 24 24"><path d="M8 6h8q4-1 5 4l1.3 7q0 4-3.5 1l-3-3H8l-3 3q-3.5 3-3.5-1L3 10q1-5 5-4ZM6 10.8h4M8 9v4m7-1h.1M18 10h.1"/></symbol>
@@ -58,6 +62,7 @@
       <div id="actions">
         <button id="btn-vr" class="action primary" hidden><svg><use href="#headset"/></svg>Enter VR</button>
         <button id="btn-desktop" class="action primary"><svg><use href="#rocket"/></svg>Free play</button>
+        <button id="btn-sandbox" class="action"><svg><use href="#case"/></svg>Sandbox</button>
         <button id="btn-show" class="action"><svg><use href="#play"/></svg>Watch show</button>
         <button id="btn-help"><svg><use href="#gamepad"/></svg>Controls</button>
       </div>
@@ -73,9 +78,10 @@
     <p>Choose <b>Record loop</b> to capture up to 20 seconds of launches. Press again to loop your sequence and play along. Press once more to clear it. Use <b>L</b> on a keyboard or <b>Y</b> on Quest.</p>
     <h3>Meta Quest</h3>
     <p>Open this page in Quest Browser and select <b>Enter VR</b>. Point either empty hand toward the sky and squeeze the trigger. <b>A / X</b> change effects. <b>B</b> starts or stops the show.</p>
-    <p><b>Grip</b> a firework from the crate. Let go near the sand to plant it, then touch the torch to the fuse. Walk with the left stick and turn with the right.</p>
-    <h3>Explore camp</h3>
-    <p>Use a mouse and <b>WASD</b>. Press <b>E</b> to grab or drop, scroll to tilt, click to plant or light, and <b>F</b> for a quick rocket. <b>Esc</b> releases the mouse. <b>M</b> returns to the menu.</p>
+    <p>Point at a firework and hold <b>Grip</b> to take it. Aim at a gold ring and press the trigger to plant. Release the grip, point at the firework and tap the trigger to light it. With several planted, aim at one and press <b>A</b> or <b>X</b> to light the row. You can also reach, plant and use the torch by hand. Walk with the left stick and turn with the right. Aim at the <b>EXIT</b> flag and press the trigger to leave.</p>
+    <h3>Sandbox</h3>
+    <p>Tap an item or its name. Tap the sand to plant it, then tap the firework to light it. Plant several to unlock <b>Light all</b>. Drag to look around. Select <b>Face stand</b> to return.</p>
+    <p>Use <b>WASD</b> to walk, <b>E</b> to take or drop, the scroll wheel to tilt, and <b>F</b> for a quick rocket. <b>M</b> returns to the menu.</p>
   </dialog>
   <div id="play-ui" hidden>
     <button id="back-btn" class="circle" aria-label="Main menu" title="Main menu"><svg><use href="#back"/></svg></button>
@@ -83,14 +89,18 @@
       <div id="hint">Tap the sky to launch</div>
       <div id="choices" role="group" aria-label="Choose a firework"></div>
       <div class="links">
-        <button id="camp">Explore camp</button>
+        <button id="camp">Sandbox</button>
         <button id="loop">Record loop</button>
         <button id="show-toggle">Watch show</button>
       </div>
     </div>
   </div>
-  <div id="reticle"></div>
+  <nav id="camp-ui" hidden aria-label="Sandbox">
+    <button id="camp-exit" class="circle" aria-label="Main menu"><svg><use href="#back"/></svg></button>
+    <button id="face-stand"><svg><use href="#case"/></svg>Face stand</button>
+    <button id="light-row" hidden>Light all</button>
+  </nav>
   <div id="hud"></div>
-  <script type="module" src="src/main.js?v=18"></script>
+  <script type="module" src="src/main.js?v=19"></script>
 </body>
 </html>

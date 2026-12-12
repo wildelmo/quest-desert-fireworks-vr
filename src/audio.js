@@ -12,7 +12,7 @@ import {
   renderFountainLoop, renderPinwheelLoop, renderShot, renderTorchLoop,
   renderWindLoop, renderThud, renderTick, renderDesertIR,
   renderFirecrackerLoop, renderCrackerPop, renderWaterfallLoop,
-  renderColossusLoop, renderGroan, renderRustle, renderCrunch,
+  renderRustle, renderCrunch,
   renderKnock, renderSwing, renderWhistle, renderCreak,
 } from './synth.js';
 
@@ -169,8 +169,6 @@ export class AudioEngine {
     variants('firecrackers', 2, (s) => renderFirecrackerLoop(ctx, s));
     variants('cracker', 4, (s) => renderCrackerPop(ctx, s));
     variants('waterfall', 2, (s) => renderWaterfallLoop(ctx, s));
-    variants('colossus', 2, (s) => renderColossusLoop(ctx, s));
-    variants('groan', 3, (s) => renderGroan(ctx, s));
     variants('torch', 1, (s) => renderTorchLoop(ctx, s));
     variants('wind', 1, (s) => renderWindLoop(ctx, s));
     variants('thud', 2, (s) => renderThud(ctx, s));
