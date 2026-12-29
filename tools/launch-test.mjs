@@ -121,8 +121,16 @@ try {
     checks.railings = camera.getWorldPosition(head).distanceTo(L.spot.stand) < 12;
     // pointing at the screen picks a place
     const ray = new THREE.Raycaster(), face = L.console.screen;
-    ray.set(face.localToWorld(at.set(0.07, -0.16, 1)), new THREE.Vector3(0, 0, -1).transformDirection(face.matrixWorld));
+    ray.set(face.localToWorld(at.set(0.07, 0.16, 1)), new THREE.Vector3(0, 0, -1).transformDirection(face.matrixWorld));
     checks.pointToTravel = L.console.pick(ray)?.travel === 'bunker';
+    // reaching for the stick takes the stick, whatever the pointer crosses
+    const tip = L.console.stick.barWorldPos(new THREE.Vector3()), eyes = new THREE.Vector3(0, 1.5, 0.75);
+    L.console.root.localToWorld(eyes);
+    ray.set(eyes, tip.clone().sub(eyes).normalize());
+    checks.pointAtStick = L.console.pick(ray)?.handle === L.console.stick;
+    checks.handBeatsScreen = L.console.near(tip.clone().add(new THREE.Vector3(0, 0.15, 0))) === L.console.stick;
+    L.console.stick.autoPlunge();
+    checks.earlyGrabAnswers = L.pilot === null && performance.now() < L.console.noteUntil;
     ix.travel('camp');
     step(0.2);
     // hand flying from the console

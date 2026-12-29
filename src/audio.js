@@ -209,7 +209,7 @@ export class AudioEngine {
   }
 
   // Recorded clips arrive in the background. play() quietly skips any that
-  // are missing, and the console's beeps carry the count on their own.
+  // are missing, and the screen still counts down.
   async _loadLaunchClips() {
     await Promise.all(Object.entries(LAUNCH_CLIPS).map(async ([name, file]) => {
       try {
