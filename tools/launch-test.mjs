@@ -109,16 +109,33 @@ try {
     step(0.2);
     checks.wakesAtCamp = L.spot.id === 'camp' && player.position.length() < 8;
     L.abort();
-    // the deck is a real floor with railings
+    // the lift climbs from the ground and carries the player with it
     ix.travel('deck');
     step(0.2);
+    checks.boardsAtGround = L.liftY < 1 && L.riding;
+    checks.crewClearsPad = L.crew.visible;
+    let fastest = 0, jolt = 0, was = L.liftY, speed = 0, ride = 0;
+    for (; ride < 80 * 72 && L.riding; ride++) {
+      L.ride(1 / 72);
+      const s = (L.liftY - was) * 72;
+      fastest = Math.max(fastest, s);
+      jolt = Math.max(jolt, Math.abs(s - speed) * 72);
+      speed = s;
+      was = L.liftY;
+    }
+    checks.gentleRide = !L.riding && L.liftY > 126 && ride > 40 * 72 && fastest < 3.3 && jolt < 1;
+    checks.consoleRides = Math.abs(L.console.root.position.y - L.liftY) < 0.01;
+    // the deck is a real floor with railings
+    player.position.y = L.liftY;
+    player.updateMatrixWorld(true);
     const head = camera.getWorldPosition(new THREE.Vector3());
     checks.deckFloor = L.floorAt(head.x, head.z) > 90 && player.position.y > 90;
     player.position.x += 30;
     player.updateMatrixWorld(true);
     L.hold(player, camera.getWorldPosition(head));
     player.updateMatrixWorld(true);
-    checks.railings = camera.getWorldPosition(head).distanceTo(L.spot.stand) < 12;
+    const inside = L.lift.worldToLocal(camera.getWorldPosition(head));
+    checks.railings = Math.abs(inside.x) < 9.5 && Math.abs(inside.z) < 2.6;
     // pointing at the screen picks a place
     const ray = new THREE.Raycaster(), face = L.console.screen;
     ray.set(face.localToWorld(at.set(0.07, 0.16, 1)), new THREE.Vector3(0, 0, -1).transformDirection(face.matrixWorld));

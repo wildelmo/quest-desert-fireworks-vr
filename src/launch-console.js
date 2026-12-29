@@ -13,6 +13,9 @@ const UP = new THREE.Vector3(0, 1, 0);
 const hits = [];
 const ROW = 0.32;
 const SPOTS_ORDER = ['camp', 'foot', 'bunker', 'deck'];
+// What the lift has just climbed past, by height in metres
+const HEIGHTS = [[0, 'Going up. Hold on.'], [15, 'Level with the 33 engines'], [32, 'A ten-story building'], [57, 'The Leaning Tower of Pisa'],
+  [71, 'A 747 standing on its tail'], [88, 'Top of the booster'], [96, 'Big Ben'], [108, 'Almost at the nose']];
 export const SPOT_NAMES = { camp: 'Camp', foot: 'Rocket', bunker: 'Bunker', deck: 'Tower' };
 
 function painted(parts) {
@@ -147,8 +150,9 @@ export class Console {
   place(spot) {
     const { root } = this;
     if (spot.id === 'camp') root.position.copy(this.home);
-    else root.position.set(0, 0, -0.8).applyAxisAngle(UP, spot.yaw).add(spot.stand);
-    root.rotation.y = spot.yaw;
+    const yaw = spot.yaw + (spot.aside ?? 0); // aside keeps the view ahead clear
+    if (spot.id !== 'camp') root.position.set(0, 0, -0.8).applyAxisAngle(UP, yaw).add(spot.stand);
+    root.rotation.y = yaw;
     root.updateMatrixWorld(true);
     this.key = null;
   }
@@ -200,6 +204,10 @@ export class Console {
     const { site } = this, { state } = site;
     const t = Math.max(0, site.clock);
     const plus = (s) => 'T+' + Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+    if ((state === 'ready' || state === 'stacking') && site.riding) {
+      const y = Math.floor(site.liftY / 2) * 2;
+      return [y + ' m', HEIGHTS.findLast(([h]) => y >= h)[1], '#ffffff'];
+    }
     if (state === 'ready') return site.blocked?.() ? ['HOLD', 'Show in progress', '#ffcf7a'] : ['GO', 'Push the red lever to launch', '#8dffb0'];
     if (state === 'count' && site.tooClose && site.clock > -9) return ['T-' + Math.ceil(-site.clock), 'GET CLEAR! Pick Bunker above', '#ff6a50'];
     if (state === 'count') return ['T-' + Math.ceil(-site.clock), site.clock < -9 ? 'Fueling complete' : site.clock < -3 ? 'All systems go' : 'Main engine start', '#ffd584'];

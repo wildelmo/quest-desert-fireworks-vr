@@ -7,6 +7,7 @@ import { clamp, randRange, smoothstep } from './utils.js';
 import { WIND } from './wind.js';
 import { CELL } from './particles.js';
 import { siteUniforms, siteMaterial, boosterModel, shipModel, towerModel, armModel,
+  enginesModel, liftModel, yardModels, lampModel,
   SHIP_BASE, STACK_H, TOWER_X, FIN_Y, BUNKER, DECK } from './launch-models.js';
 import { CloudPool, flameMesh, engineGlow } from './launch-fx.js';
 import { stepAscent, startReturn, stepReturn, MOUNT_Y, CATCH_Y, COUNT_FROM, IGNITION,
@@ -26,9 +27,9 @@ const rnd = Math.random;
 // `at` the point to face; camp keeps its own fixed spot beside the stand.
 export const SPOTS = [
   { id: 'camp', name: 'Camp', x: 0, z: 0 },
-  { id: 'foot', name: 'Rocket', x: -13, z: 24, at: [0, 0] },
+  { id: 'foot', name: 'Rocket', x: -8, z: 18, at: [0, 0] },
   { id: 'bunker', name: 'Bunker', x: BUNKER[0], z: BUNKER[1], at: [5, 0] },
-  { id: 'deck', name: 'Tower', x: DECK.x + 1.5, z: DECK.z + 0.9, y: DECK.y, at: [0, 0] },
+  { id: 'deck', name: 'Tower', x: DECK.x - DECK.w + 2, z: DECK.z - 0.6, y: DECK.y, at: [0, 0], aside: -1 },
 ];
 const SCORCH = 44; // nobody watches ignition from closer than this
 
@@ -50,7 +51,16 @@ export class LaunchSite {
     this.booster.rotation.order = this.ship.rotation.order = 'YXZ';
     this.tower = towerModel(plain);
     this.arms = [1, -1].map((side) => armModel(plain, side));
-    root.add(this.booster, this.ship, this.tower, ...this.arms);
+    this.engines = [false, true].map((fine) => enginesModel(mat, fine));
+    this.booster.add(...this.engines);
+    this.lift = liftModel(plain);
+    this.liftY = DECK.y;
+    this.liftV = 0;
+    [this.yard, this.crew] = yardModels(plain);
+    this.crewHere = { value: 1 };
+    this.lampTime = { value: 0 };
+    root.add(this.booster, this.ship, this.tower, ...this.arms, this.lift, this.yard, this.crew, lampModel(this.lampTime, this.crewHere));
+    this.lift.position.set(DECK.x, DECK.y, DECK.z);
     root.updateMatrixWorld(true);
 
     this.clouds = new CloudPool(this.shared);
@@ -133,14 +143,46 @@ export class LaunchSite {
   }
 
   // Move the console. The player is moved by Interactions.travel.
+  // Boarding the lift starts the slow ride. Asking again, or boarding once a
+  // launch is under way, goes straight up.
   moveTo(id) {
+    if (id === 'deck') {
+      const riding = this.spot.id === 'deck';
+      this.liftY = riding || this.busy ? this.liftStop : DECK.y;
+      this.liftWait = 2.5;
+    } else this.liftY = DECK.y;
+    this.liftV = 0;
+    this.poseLift();
     this.spot = SPOTS.find((s) => s.id === id) ?? SPOTS[0];
     this.console.place(this.spot);
   }
 
-  // The deck is the one floor that isn't terrain.
+  // Up beside the nose for the launch, down level with the arms for the catch
+  get liftStop() { return ['coast', 'return', 'caught', 'lost'].includes(this.state) ? DECK.arms : DECK.top; }
+  get riding() { return this.spot.id === 'deck' && Math.abs(this.liftY - this.liftStop) > 0.5; }
+  poseLift() {
+    this.lift.position.y = this.liftY;
+    const deck = SPOTS[3];
+    deck.stand.y = this.liftY;
+    if (this.spot === deck) this.console.root.position.y = this.liftY;
+  }
+  // Moves before the player does each frame, so the floor never slips under
+  // them. Gentle starts and stops, and a steady climb in between.
+  ride(dt) {
+    if (this.spot.id !== 'deck' || !dt) return;
+    if (this.liftWait > 0 && this.state !== 'count') return void (this.liftWait -= dt);
+    const go = this.liftStop - this.liftY;
+    const late = this.state === 'count' && this.liftY < 70; // out of the blast
+    const push = late ? 1.6 : 0.55;
+    const want = Math.sign(go) * Math.min(late ? 9 : 3.2, Math.sqrt(2 * push * Math.abs(go)));
+    this.liftV += clamp(want - this.liftV, -push * 1.5 * dt, push * 1.5 * dt);
+    if (Math.abs(go) < 0.02) { this.liftY = this.liftStop; this.liftV = 0; }
+    else this.liftY += this.liftV * dt;
+    this.poseLift();
+  }
+  // The lift is the one floor that isn't terrain.
   floorAt(x, z) {
-    return this.spot.id === 'deck' ? DECK.y : terrainHeight(x, z);
+    return this.spot.id === 'deck' ? this.liftY : terrainHeight(x, z);
   }
   // Keep a walking (or leaning) player inside the railings.
   hold(player, head) {
@@ -151,7 +193,7 @@ export class LaunchSite {
     if (dx || dz) player.position.add(w.set(dx, 0, dz).applyAxisAngle(Y, SITE_YAW));
   }
   get tooClose() {
-    return this.spot.id !== 'deck' && Math.hypot(this.eyeAt.x - PAD.x, this.eyeAt.z - PAD.z) < SCORCH;
+    return (this.spot.id !== 'deck' || this.liftY < 40) && Math.hypot(this.eyeAt.x - PAD.x, this.eyeAt.z - PAD.z) < SCORCH;
   }
   // Push the stick away from you and the booster moves away from you,
   // whichever side of the pad you're on.
@@ -223,6 +265,14 @@ export class LaunchSite {
     this.listen(dt, time);
     this.clouds.update(dt, this.eyeAt, WIND);
     this.console.update(dt, time);
+    const near = Math.hypot(this.eyeAt.x - PAD.x, this.eyeAt.z - PAD.z) < 110;
+    this.yard.visible = near;
+    this.crewHere.value = this.state === 'ready' ? 1 : 0;
+    this.crew.visible = near && this.state === 'ready';
+    const fine = near || this.busy;
+    this.engines[1].visible = fine;
+    this.engines[0].visible = !fine;
+    this.lampTime.value = time;
   }
 
   readyPhase(dt) {
@@ -230,7 +280,7 @@ export class LaunchSite {
     this.frost += (0.25 - this.frost) * Math.min(1, dt);
     this.open += (0.4 - this.open) * Math.min(1, dt * 0.6);
     this.poseArms();
-    this.vent(dt, 0.5);
+    this.vent(dt, this.yard.visible ? 1.1 : 0.5);
   }
 
   // Cold gas rolling off the tanks
@@ -552,13 +602,21 @@ export class LaunchSite {
       u.uSize.value.set(this.state === 'return' ? 15 : 27 + L * 0.13, L);
       u.uTime.value = time;
       u.uPower.value = Math.min(1, this.throttle * 1.6) * flicker;
+      // the return burns 13 engines, then the center three
+      const few = this.state === 'return', last = few && this.back.y < 170;
+      const curtain = flame.children[0].material.uniforms;
+      curtain.uBase.value.copy(booster.matrixWorld);
+      curtain.uRound.value += ((last ? 1.5 : few ? 2.8 : 4.3) - curtain.uRound.value) * Math.min(1, dt * 3);
+      curtain.uLong.value = few ? 24 : 38;
+      this.boosterU.uBurn.value.set(1, last ? 0 : 1, few ? 0 : 1).multiplyScalar(u.uPower.value);
       const d = fire.pos.distanceTo(this.eyeAt);
       glow.position.copy(fire.pos).addScaledVector(u.uAxis.value, 4);
       glow.scale.setScalar(Math.max(74 * this.throttle, d * 0.13) * flicker);
-      glow.material.opacity = Math.min(1, this.throttle * 1.5);
+      glow.material.opacity = Math.min(1, this.throttle * 1.5) * (0.5 + 0.5 * smoothstep(150, 700, d));
       // light the ground from the plume's middle, not from inside the pad
       fire.pos.y = Math.max(12, fire.pos.y - 9);
     } else if (this.state === 'lost') power = 1.7 * this.blast * Math.exp(-this.clock * 0.5) * flicker;
+    if (!onFire) this.boosterU.uBurn.value.multiplyScalar(Math.exp(-dt * 2.2)); // the bells cool
     flame.visible = onFire && fire.pos.distanceTo(this.eyeAt) < 6000;
     glow.visible = onFire;
     if (this.cold > 0) {

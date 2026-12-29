@@ -161,8 +161,11 @@ export class CloudPool {
   }
 }
 
-// A flame is a single ribbon that turns about its own axis toward the eye.
-// Turbulence scrolls down two copies of a small repeating noise texture.
+// The exhaust, in three parts that share one noise texture. Straight under the
+// bells it is a real round curtain, streaked and brightest along its edges, as
+// in close-up photos of the big boosters. That thickens into the plume, one wide
+// ribbon. A ribbon vanishes seen end-on, so from underneath a stack of discs
+// takes over and keeps its depth.
 export function flameMesh() {
   const S = 128, data = new Uint8Array(S * S * 4);
   let seed = 9;
@@ -196,8 +199,11 @@ export function flameMesh() {
       uniform vec2 uSize;
       uniform vec3 uFrom, uAxis;
       varying vec2 vUv;
+      varying float vSide;
       void main() {
         vUv = vec2(uv.x * 2. - 1., 1. - uv.y);
+        vec3 look = normalize(cameraPosition - uFrom - uAxis * uSize.y * 0.3);
+        vSide = smoothstep(0.12, 0.5, length(cross(look, uAxis)));
         vec3 c = uFrom + uAxis * vUv.y * uSize.y;
         vec3 right = normalize(cross(uAxis, cameraPosition - c) + vec3(1e-4));
         gl_Position = projectionMatrix * viewMatrix * vec4(c + right * vUv.x * uSize.x * 0.5, 1.);
@@ -207,6 +213,7 @@ export function flameMesh() {
       uniform float uTime, uPower;
       uniform vec2 uSize;
       varying vec2 vUv;
+      varying float vSide;
       void main() {
         // antialiased edges can sample just outside 0..1, and sqrt would fail
         float x = vUv.x, t = clamp(vUv.y, 0., 1.), L = uSize.y / uSize.x;
@@ -220,7 +227,10 @@ export function flameMesh() {
         col += vec3(3.2, 2.7, 1.9) * core;
         col *= 1. - smoothstep(0.62, 1., t + (n - 0.5) * 0.45);
         col += vec3(0.42, 0.17, 0.05) * exp(-x * x * 6.) * (1. - t) * smoothstep(0., 0.14, t) * (1. - smoothstep(0.7, 1., abs(x)));
-        gl_FragColor = vec4(col * uPower, 1.);
+        // no hard lid: the plume gathers inside the curtain
+        float down = t * uSize.y;
+        col *= 0.12 * smoothstep(1., 9., down) + 0.88 * smoothstep(8., 40., down + (n - 0.5) * 16. - x * x * 16.);
+        gl_FragColor = vec4(col * uPower * vSide, 1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
@@ -230,7 +240,109 @@ export function flameMesh() {
   mesh.frustumCulled = false;
   mesh.renderOrder = 13;
   mesh.visible = false;
+  mesh.add(curtainMesh(material.uniforms), discMesh(material.uniforms));
   return mesh;
+}
+
+function instanced(base, attributes, material, name, order) {
+  const g = new THREE.InstancedBufferGeometry();
+  g.index = base.index;
+  g.attributes.position = base.attributes.position;
+  g.attributes.uv = base.attributes.uv;
+  for (const [key, size, values] of attributes) g.setAttribute(key, new THREE.InstancedBufferAttribute(new Float32Array(values), size));
+  const mesh = new THREE.Mesh(g, material);
+  mesh.name = name;
+  mesh.frustumCulled = false;
+  mesh.renderOrder = order;
+  return mesh;
+}
+
+function curtainMesh({ uNoise, uTime, uPower }) {
+  const material = new THREE.ShaderMaterial({
+    uniforms: { uNoise, uTime, uPower, uBase: { value: new THREE.Matrix4() }, uRound: { value: 4.3 }, uLong: { value: 38 } },
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+    vertexShader: /* glsl */ `
+      uniform mat4 uBase;
+      uniform float uRound, uLong;
+      varying vec2 vUv;
+      varying vec3 vNormal, vToEye;
+      void main() {
+        float t = 1. - uv.y, a = uv.x * 6.2831853;
+        vUv = vec2(uv.x, t);
+        vec3 out1 = vec3(cos(a), 0., sin(a));
+        vec4 w = uBase * vec4(out1 * uRound * (1. + 0.55 * t * t) - vec3(0., 0.85 + t * uLong, 0.), 1.);
+        vNormal = mat3(uBase) * out1;
+        vToEye = cameraPosition - w.xyz;
+        gl_Position = projectionMatrix * viewMatrix * w;
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D uNoise;
+      uniform float uTime, uPower;
+      varying vec2 vUv;
+      varying vec3 vNormal, vToEye;
+      void main() {
+        float t = vUv.y;
+        // long streaks, one bundle per engine near the top
+        float n = texture2D(uNoise, vec2(vUv.x * 3., t * 0.5 - uTime * 1.5)).x;
+        float m = texture2D(uNoise, vec2(vUv.x * 6., t * 0.9 - uTime * 2.7)).x;
+        float bundles = 0.72 + 0.28 * cos(vUv.x * 125.66) * exp(-t * 6.);
+        float rim = 1. - abs(dot(normalize(vNormal), normalize(vToEye)));
+        float gas = (0.13 + 0.7 * rim * rim * rim) * (0.1 + 1.15 * n * n + 0.6 * m * m) * bundles;
+        vec3 col = mix(vec3(1.35, 0.92, 0.95), vec3(1.6, 0.62, 0.2), smoothstep(0.05, 0.55, t + (n - 0.5) * 0.3));
+        col = (col + vec3(4.2, 3.6, 2.8) * exp(-t * 15.)) * gas;
+        col *= smoothstep(0., 0.012, t) * (1. - smoothstep(0.35, 1., t + (m - 0.5) * 0.35));
+        gl_FragColor = vec4(col * uPower * 0.72, 1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 32, 6, true), material);
+  mesh.name = 'Exhaust curtain';
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 14;
+  return mesh;
+}
+
+function discMesh(shared) {
+  const { uNoise, uTime, uPower, uSize, uFrom, uAxis } = shared;
+  const material = new THREE.ShaderMaterial({
+    uniforms: { uNoise, uTime, uPower, uSize, uFrom, uAxis },
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+    vertexShader: /* glsl */ `
+      attribute float slice;
+      uniform vec2 uSize;
+      uniform vec3 uFrom, uAxis;
+      varying vec2 vUv;
+      varying float vAt, vOn;
+      void main() {
+        vUv = uv * 2. - 1.;
+        vAt = slice;
+        vec3 look = normalize(cameraPosition - uFrom - uAxis * uSize.y * 0.3);
+        vOn = 1. - smoothstep(0.25, 0.72, length(cross(look, uAxis)));
+        vec3 a = normalize(cross(uAxis, vec3(0.31, 0.12, 0.94))), b = cross(uAxis, a);
+        float r = uSize.x * (0.2 + 0.3 * sqrt(slice));
+        vec3 p = uFrom + uAxis * uSize.y * slice * 0.8 + (a * vUv.x + b * vUv.y) * r;
+        gl_Position = vOn < 0.01 ? vec4(2., 2., 2., 1.) : projectionMatrix * viewMatrix * vec4(p, 1.);
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D uNoise;
+      uniform float uTime, uPower;
+      varying vec2 vUv;
+      varying float vAt, vOn;
+      void main() {
+        float r = length(vUv);
+        // the same gas, seen a moment later in each slice below
+        float n = texture2D(uNoise, vUv * (0.34 - 0.1 * vAt) + vec2(vAt * 0.7, uTime * 0.35 - vAt * 1.9)).x;
+        float m = texture2D(uNoise, vUv * 0.7 - vec2(uTime * 0.5, vAt * 2.3)).x;
+        float body = 1. - smoothstep(0.25, 0.95, r + (n - 0.5) * 0.9);
+        vec3 col = mix(vec3(1.2, 0.2, 0.03), vec3(1.7, 0.8, 0.25), clamp(m + 0.3 - r * 0.5, 0., 1.)) * body * (0.25 + m);
+        col += vec3(1.5, 1.2, 0.85) * (1. - smoothstep(0., 0.5, r + (m - 0.5) * 0.4)) * (1. - vAt);
+        gl_FragColor = vec4(col * uPower * vOn * (0.62 - 0.35 * vAt), 1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  return instanced(new THREE.PlaneGeometry(1, 1), [['slice', 1, [0.1, 0.24, 0.4, 0.58, 0.78, 1]]], material, 'Plume from below', 13);
 }
 
 // A glow that holds a minimum apparent size, so the engines stay a hard bright
