@@ -31,9 +31,12 @@ export const AUDIO_LIMITS = Object.freeze({
   hrtf: 2,
 });
 
-// List a clip here once its file is in assets/launch/. Names the launch asks for:
-// countdown (starts at T-10.15), returning, landing, caught.
-const LAUNCH_CLIPS = {};
+// Sources, credits and the time of every count are in assets/launch/README.md.
+const LAUNCH_CLIPS = {
+  tMinus: 't-minus.mp3', countdown: 'countdown.mp3', realCountdown: 'countdown-nasa.mp3',
+  returning: 'booster-returning.mp3', landing: 'landing-burn.mp3', caught: 'booster-caught.mp3',
+  launchRumble: 'launch-rumble.mp3',
+};
 
 const finitePosition = (p) => p && [p.x, p.y, p.z].every(Number.isFinite);
 

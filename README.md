@@ -50,6 +50,7 @@ launch console's screen to pick where you watch from. The console travels with y
 Push the red lever to launch. On a screen, choose **Rocket** in Free play, pick a view,
 then **Launch**.
 
+- Every second launch uses NASA's real call from the last shuttle flight.
 - The engines light the desert before you hear them. Sound travels at its real speed,
   so the roar arrives late and keeps rolling after the rocket has gone. Both
   controllers shake with what you hear. The closer you stand, the harder it hits.
@@ -333,6 +334,8 @@ MIT licensed. Nearly all art and audio are procedural; the exceptions are credit
 [`assets/textures/README.md`](assets/textures/README.md) (sky and moon imagery, and the
 CC0 Kenney particle sprites the fireworks are drawn with) and
 [`assets/sounds/LICENSE.txt`](assets/sounds/LICENSE.txt) (two CC0 explosion recordings).
+The launch voices, the NASA countdown and the Cape Canaveral rumble by felix.blume are
+credited in [`assets/launch/README.md`](assets/launch/README.md).
 
 
 The title uses [Anton](assets/fonts/anton-LICENSE.txt) and

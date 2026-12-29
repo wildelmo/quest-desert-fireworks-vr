@@ -20,7 +20,7 @@ try {
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(base + '/?autostart=desktop');
-  await page.waitForFunction(() => window.__app?.audio.ready && window.__app.scene.getObjectByName('Milky Way')?.children.length, null, { timeout: 60000 });
+  await page.waitForFunction(() => window.__app?.audio.lib?.launchRumble && window.__app.audio.lib.realCountdown && window.__app.scene.getObjectByName('Milky Way')?.children.length, null, { timeout: 60000 });
   const out = await page.evaluate(async () => {
     const { world, fireworks: fw, renderer, scene, camera, player, pool, interactions: ix, director, THREE } = window.__app;
     renderer.setAnimationLoop(null);
@@ -28,6 +28,10 @@ try {
     renderer.setAnimationLoop(null);
     const L = world.launch, checks = {}, seen = [], peak = { calls: 0, triangles: 0, clouds: 0, rumble: 0 };
     const lights = () => { let n = 0; scene.traverseVisible((o) => { if (o.isLight) n++; }); return n; };
+    const { audio } = window.__app, heard = new Set(), play = audio._play.bind(audio);
+    // Time runs faster here than sound does, so voices pile up and some are
+    // refused. Count what was asked for and is loaded.
+    audio._play = (name, ...rest) => { if (audio.lib[name]) heard.add(name); return play(name, ...rest); };
     const base = lights(), programs = () => renderer.info.programs.length;
     let steady = true;
     const step = (s, until, draw = true) => {
@@ -133,6 +137,7 @@ try {
     checks.autopilotTakesOver = L.pilot === null;
     L.abort();
     checks.abortClean = L.state === 'ready' && L.clouds.live.length === 0 && L.ship.visible;
+    checks.voices = ['tMinus', 'countdown', 'realCountdown', 'launchRumble', 'returning', 'landing', 'caught'].every((n) => heard.has(n));
     document.querySelector('#fps-btn').click();
     checks.rateOn = !document.querySelector('#fps').hidden;
     ix.onRate();

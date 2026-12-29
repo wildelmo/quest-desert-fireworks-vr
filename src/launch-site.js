@@ -127,6 +127,7 @@ export class LaunchSite {
     // The first flight always works. After that about one in seven doesn't.
     this.failAt = this.flights > 1 && rnd() < 0.14 ? randRange(4.5, 7.5) : null;
     this.said = new Set();
+    this.voice = null;
     this.hornAt = -99;
     this.audio.playFlat('klaxon', { gain: 0.32, priority: 15 });
     return true;
@@ -181,7 +182,7 @@ export class LaunchSite {
   }
 
   stopSound() {
-    for (const k of ['roar', 'crackling', 'voice']) {
+    for (const k of ['roar', 'crackling', 'thunder', 'voice']) {
       this[k]?.stop?.(0.4);
       this[k] = null;
     }
@@ -249,10 +250,19 @@ export class LaunchSite {
     this.vent(dt, 3);
     this.open += (1 - this.open) * Math.min(1, dt * 0.5);
     this.poseArms();
-    if (t >= -10.15) this.say('countdown', 1);
-    // Second beeps on the console, in case the voice couldn't load
+    // Every second launch gets the real call from the last shuttle flight. Its
+    // zero comes 11.6 s in. The other voice is cut to land on each second.
+    if (this.flights % 2 === 0) {
+      if (t >= -11.6) this.say('realCountdown', 1);
+    } else {
+      if (t >= -11.14) this.say('tMinus', 0.7);
+      if (t >= -10.15) this.say('countdown', 1);
+    }
+    // The radio turns itself up as the engines light, or "liftoff" is lost
+    if (t > -3) this.voice?.setGain?.(1 + 1.3 * smoothstep(-3, -0.5, t));
+    // Second beeps on the console if the voice couldn't load
     const n = Math.ceil(-t);
-    if (n !== this.beeped && n <= 10) {
+    if (n !== this.beeped && n <= 10 && !this.voice) {
       this.beeped = n;
       this.audio.play('tick', this.console.root.position, { gain: 0.4, rate: n ? 1.2 : 0.7 });
     }
@@ -594,17 +604,22 @@ export class LaunchSite {
     const now = this.heard;
     if (now?.k > 0.01) {
       this.roar ??= this.audio.play('roar', now, { loop: true, gain: 0.001, refDistance: 75, priority: 50, send: 0.5, lowpass: 900 });
+      // A real launch recorded from far off carries the low roll underneath
+      this.thunder ??= this.audio.play('launchRumble', now, { loop: true, gain: 0.001, refDistance: 140, priority: 40, send: 0.3 });
       this.crackling ??= this.audio.play('rocketCrackle', now, { loop: true, gain: 0.001, refDistance: 65, priority: 45, send: 0.35, lowpass: 9000 });
       this.roar?.setPosition(now);
       this.roar?.setGain(3.8 * now.k);
       this.roar?.setLowpass(clamp(1700 - now.d * 0.9, 190, 1500));
+      this.thunder?.setPosition(now);
+      this.thunder?.setGain(1.6 * now.k);
       this.crackling?.setPosition(now);
       this.crackling?.setGain(3.1 * now.k * now.k);
       this.crackling?.setLowpass(clamp(11000 - now.d * 13, 420, 10000));
     } else if (this.roar || this.crackling) {
       this.roar?.stop(1.4);
       this.crackling?.stop(0.8);
-      this.roar = this.crackling = null;
+      this.thunder?.stop(3);
+      this.roar = this.crackling = this.thunder = null;
     }
     // Felt through both controllers, in step with what is heard.
     let feel = now ? now.k * Math.min(1, (100 / Math.max(now.d, 30)) ** 0.9) * (0.72 + 0.28 * Math.sin(time * 31) * Math.sin(time * 19)) : 0;
