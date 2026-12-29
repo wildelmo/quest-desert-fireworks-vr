@@ -31,6 +31,7 @@ export const SPOTS = [
   { id: 'bunker', name: 'Bunker', x: BUNKER[0], z: BUNKER[1], at: [5, 0] },
   { id: 'deck', name: 'Tower', x: DECK.x - DECK.w + 2, z: DECK.z - 0.6, y: DECK.y, at: [0, 0], aside: -1 },
 ];
+const ABORT_FOR = 30; // seconds after liftoff the red button still works
 const SCORCH = 44; // nobody watches ignition from closer than this
 
 export class LaunchSite {
@@ -72,11 +73,11 @@ export class LaunchSite {
 
     this.fire = { pos: new THREE.Vector3(), power: 0, color: orange.clone(), ambient: 0 };
     this.flights = 0;
+    this.time = this.guard = 0;
     this.rumble = 0;
     this.history = [];
     this.steer = { x: 0, z: 0 };
     this.pilot = null; // null | 'hand' | 'screen'
-    this.failAt = null;
     this.cloudAcc = this.dustAcc = this.iceAcc = 0;
     this.spot = SPOTS[0];
     for (const s of SPOTS) {
@@ -134,8 +135,7 @@ export class LaunchSite {
     this.state = 'count';
     this.clock = -COUNT_FROM;
     this.flights++;
-    // The first flight always works. After that about one in seven doesn't.
-    this.failAt = this.flights > 1 && rnd() < 0.14 ? randRange(4.5, 7.5) : null;
+    this.guard = 0;
     this.said = new Set();
     this.voice = null;
     this.hornAt = -99;
@@ -201,6 +201,22 @@ export class LaunchSite {
     v.set(x, 0, z).applyAxisAngle(Y, yaw - SITE_YAW);
     this.steer.x = clamp(v.x, -1, 1);
     this.steer.z = clamp(v.z, -1, 1);
+  }
+
+  // The only way a launch fails: on purpose. The first press lifts the guard
+  // for a few seconds, the second one ends it. During the count it just stops.
+  get canAbort() { return this.state === 'count' || (this.state === 'flight' && this.flight.t < ABORT_FOR); }
+  get guardUp() { return this.canAbort && this.guard > this.time; }
+  pressAbort() {
+    if (!this.canAbort) return false;
+    if (!this.guardUp) this.guard = this.time + 4;
+    else if (this.state === 'count') this.abort();
+    else {
+      this.guard = 0;
+      this.world(0, this.flight.y + 45, this.flight.z);
+      this.explode(v.clone(), 1 + clamp(this.flight.y / 900, 0, 1.6));
+    }
+    return true;
   }
 
   // Leaving for the menu, or a second pull of the lever during the count.
@@ -365,11 +381,6 @@ export class LaunchSite {
       this.clouds.puff(v.x, v.y, v.z, randRange(-3, 3), -16, randRange(-3, 3), {
         size, grow: 18 + size * 0.7, life: randRange(20, 27), rise: 0.8, alpha: 0.6, start: 6,
       });
-    }
-    if (this.failAt && f.t > this.failAt) {
-      this.world(0, f.y + 45, f.z);
-      this.explode(v.clone(), 1);
-      return;
     }
     if (f.t < SEPARATION) return;
     // Hot staging: the ship lights while still attached.

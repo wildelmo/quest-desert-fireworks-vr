@@ -38,9 +38,10 @@ class Handle {
     this.tip = new THREE.Object3D();
     this.root.add(this.tip);
   }
-  get armed() { return this.kind === 'lever' ? this.console.site.state === 'ready' || this.console.site.canSkip : this.console.site.canFly; }
+  get armed() { if (this.kind === 'abort') return this.console.site.canAbort; return this.kind === 'lever' ? this.console.site.state === 'ready' || this.console.site.canSkip : this.console.site.canFly; }
   get cue() {
     const { site } = this.console;
+    if (this.kind === 'abort') return !site.canAbort ? 'Abort' : site.guardUp ? (site.state === 'count' ? 'Stop the count' : 'Blow it up') : 'Lift the guard';
     if (this.kind === 'stick') return site.canFly ? 'Grab to land it' : 'For landing';
     return this.armed ? 'Grab and push' : 'Launching';
   }
@@ -51,6 +52,7 @@ class Handle {
   beginGrab(hand = null) {
     if (this.grabbed) return false;
     if (this.kind === 'stick' && !this.console.site.takeStick('hand')) return false;
+    if (this.kind === 'abort' && !this.console.pushAbort()) return false;
     this.offset.set(0, 0, 0);
     if (hand) this.barWorldPos(this.offset).sub(hand);
     this.grabbed = true;
@@ -63,15 +65,16 @@ class Handle {
   }
   autoPlunge() {
     const { site } = this.console;
-    if (this.kind === 'lever') { if (site.start()) this.console.throwLever(); }
+    if (this.kind === 'abort') { if (!this.console.pushAbort()) this.refuse(); }
+    else if (this.kind === 'lever') { if (site.start()) this.console.throwLever(); }
     else if (!site.takeStick(site.pilot ? null : 'screen')) this.refuse();
   }
   refuse() {
-    this.console.note = this.kind === 'stick' ? 'Not yet. It wakes when the booster returns' : 'Launch in progress';
+    this.console.note = this.kind === 'abort' ? 'Abort works until 30 s after liftoff' : this.kind === 'stick' ? 'Not yet. It wakes when the booster returns' : 'Launch in progress';
     this.console.noteUntil = performance.now() + 3500;
   }
   dragTo(hand, source) {
-    if (!this.grabbed) return;
+    if (!this.grabbed || this.kind === 'abort') return;
     const { console: c } = this;
     c.root.updateMatrixWorld();
     c.root.worldToLocal(local.copy(hand).add(this.offset)).sub(this.root.position);
@@ -140,9 +143,27 @@ export class Console {
       [new THREE.CylinderGeometry(0.028, 0.023, 0.12, 10).translate(0, 0.14, 0), 0x2f8fb0],
       [new THREE.SphereGeometry(0.014, 8, 5).translate(0, 0.2, 0.004), 0x4be0ff],
     ]), paint));
-    root.add(this.leverHandle.root, this.stick.root);
+    // the abort button, under a guard that has to be lifted first
+    this.abort = new Handle(this, 'abort');
+    this.abort.root.position.set(0, 0.905, 0.05);
+    this.abort.tip.position.y = 0.05;
+    this.button = new THREE.Mesh(painted([[new THREE.CylinderGeometry(0.034, 0.036, 0.03, 14).translate(0, 0.02, 0), 0xf02314]]), paint);
+    this.abort.root.add(this.button, new THREE.Mesh(painted([
+      [new THREE.BoxGeometry(0.13, 0.012, 0.12), 0xf2b51d],
+      ...[-1, 0, 1].map((i) => [new THREE.BoxGeometry(0.016, 0.013, 0.12).translate(i * 0.045, 0.0004, 0), 0x14171d]),
+    ]), paint));
+    this.guard = new THREE.Group();
+    this.guard.position.set(0, 0.006, -0.055);
+    const bars = [-0.055, -0.018, 0.018, 0.055].map((x) => [new THREE.BoxGeometry(0.008, 0.006, 0.112).translate(x, 0.052, 0.055), 0xf2b51d]);
+    this.guard.add(new THREE.Mesh(painted([...bars,
+      ...[0.004, 0.108].map((z) => [new THREE.BoxGeometry(0.118, 0.006, 0.008).translate(0, 0.052, z), 0xf2b51d]),
+      ...[[-0.055, 0.004], [0.055, 0.004], [-0.055, 0.108], [0.055, 0.108]].map(([x, z]) => [new THREE.BoxGeometry(0.008, 0.052, 0.008).translate(x, 0.026, z), 0xf2b51d]),
+    ]), paint));
+    this.abort.root.add(this.guard);
+    this.abort.root.rotation.x = 0.3;
+    root.add(this.leverHandle.root, this.stick.root, this.abort.root);
     this.lever = -1;
-    this.handles = [this.leverHandle, this.stick];
+    this.handles = [this.leverHandle, this.stick, this.abort];
     root.updateMatrixWorld(true);
   }
 
@@ -162,7 +183,8 @@ export class Console {
     let best = null;
     for (const h of this.handles) {
       const d = h.barWorldPos(spot).distanceTo(hand);
-      if (d < reach && !h.grabbed) { best = h; reach = d; }
+      // the small button never reaches out for a hand on its way elsewhere
+      if (d < (h.kind === 'abort' ? Math.min(reach, 0.1) : reach) && !h.grabbed) { best = h; reach = d; }
     }
     return best;
   }
@@ -191,10 +213,18 @@ export class Console {
     return null;
   }
 
+  pushAbort() {
+    if (!this.site.pressAbort()) return false;
+    this.pushed = performance.now();
+    this.audio.playFlat('tick', { gain: 0.3, rate: this.site.guardUp ? 0.8 : 0.5 });
+    return true;
+  }
+
   throwLever() { this.falling = true; }
 
   label(kind) {
     const { site } = this;
+    if (kind === 'abort') return this.abort.cue;
     if (kind === 'stick') return site.canFly ? (site.pilot ? 'Let go · Autopilot lands it' : 'Fly the booster home by hand') : 'Flight stick · Wakes when the booster comes home';
     return site.canSkip ? 'Bring up the next rocket' : site.state === 'ready' ? (site.blocked?.() ? 'The launch waits for the show to end' : 'Launch the rocket') : 'Launch in progress';
   }
@@ -209,6 +239,7 @@ export class Console {
       return [y + ' m', HEIGHTS.findLast(([h]) => y >= h)[1], '#ffffff'];
     }
     if (state === 'ready') return site.blocked?.() ? ['HOLD', 'Show in progress', '#ffcf7a'] : ['GO', 'Push the red lever to launch', '#8dffb0'];
+    if (site.guardUp) return state === 'count' ? ['HOLD?', 'Press again to stop the count', '#ff8a70'] : ['ABORT?', 'Press again to blow it up', '#ff5a40'];
     if (state === 'count' && site.tooClose && site.clock > -9) return ['T-' + Math.ceil(-site.clock), 'GET CLEAR! Pick Bunker above', '#ff6a50'];
     if (state === 'count') return ['T-' + Math.ceil(-site.clock), site.clock < -9 ? 'Fueling complete' : site.clock < -3 ? 'All systems go' : 'Main engine start', '#ffd584'];
     if (state === 'flight') return [plus(site.flight.t), Math.round((site.flight.y - 18) / 10) * 10 + ' m', '#ffffff'];
@@ -226,13 +257,15 @@ export class Console {
     } else if (!this.leverHandle.grabbed && (this.site.state === 'ready' || this.lever < 0.82))
       this.lever = Math.max(-1, this.lever - dt * 1.6);
     this.leverHandle.root.rotation.x = -0.62 * this.lever;
+    this.guard.rotation.x += ((this.site.guardUp ? -1.9 : 0) - this.guard.rotation.x) * Math.min(1, dt * 12);
+    this.button.position.y = performance.now() - (this.pushed ?? 0) < 160 ? -0.009 : 0;
     this.stick.root.rotation.set(this.tilt.y * 0.4, 0, -this.tilt.x * 0.4);
     if (performance.now() - (this.hoverAt ?? 0) > 120) this.hover = -1;
     const lines = this.text(), { site } = this;
     if (performance.now() < (this.noteUntil ?? 0)) lines[1] = this.note;
     const fly = site.canFly ? (site.pilot || (performance.now() / 350) & 1 ? 2 : 1) : 0;
     const ready = this.leverHandle.armed && !site.blocked?.();
-    const key = lines.join() + this.hover + site.spot?.id + fly + ready;
+    const key = lines.join() + this.hover + site.spot?.id + fly + ready + site.canAbort;
     if (key === this.key) return;
     this.key = key;
     const { ctx: g } = this;
@@ -248,9 +281,11 @@ export class Console {
     // what each handle is for, right above it
     g.font = '700 27px sans-serif';
     g.fillStyle = ready ? '#ff7a62' : '#5c4a4c';
-    g.fillText('\u25bc LAUNCH', 96, 349);
+    g.fillText('\u25bc LAUNCH', 84, 349, 156);
+    g.fillStyle = site.canAbort ? '#ff5a40' : '#5c4a4c';
+    g.fillText('\u25bc ABORT', 256, 349, 140);
     g.fillStyle = ['#4d6475', '#2f8fb0', '#7fe9ff'][fly];
-    g.fillText(site.canFly ? (site.pilot ? '\u25bc FLYING' : '\u25bc GRAB TO LAND') : '\u25bc FOR LANDING', 388, 349, 236);
+    g.fillText(site.canFly ? (site.pilot ? '\u25bc FLYING' : '\u25bc GRAB TO LAND') : '\u25bc FOR LANDING', 424, 349, 168);
     SPOTS_ORDER.forEach((id, i) => {
       const here = this.site.spot?.id === id;
       g.fillStyle = here ? '#ffba4a' : this.hover === i ? '#37587c' : '#182839';
