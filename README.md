@@ -34,6 +34,23 @@ supports Meta Quest, desktop browsers and touch screens.
 
 The display includes bright flashes and loud reports. Start with a low headphone volume.
 
+## The big launch
+
+Across the lake, a chrome rocket stands 120 meters tall beside its tower. Push the
+red lever on the launch console, or choose **Launch** in Free play.
+
+- The engines light the desert before you hear them. Sound travels at its real speed,
+  so the roar arrives late and keeps rolling after the rocket has gone. Both
+  controllers shake with what you hear. The closer you stand, the harder it hits.
+- About 45 seconds after liftoff the booster drops back in with a double sonic boom,
+  relights its engines and settles into the tower's arms.
+- **Fly it home** yourself: hold the flight stick on the console and lean it, or drag
+  on a screen, or use the arrow keys. The engines manage the descent and you steer.
+  Let go at any time and the autopilot finishes the job. It is possible to miss.
+- Now and then a launch fails, loudly. The next rocket rises out of the pad.
+
+The show and a launch take turns, so the headset only ever draws one of them.
+
 ## Skywriting
 
 ![A heart drawn in pink sparks above the lake](docs/skywriting.jpg)
@@ -281,9 +298,10 @@ current/peak allocations, refusals, fades, HRTF usage, and actual audio latency.
 
 ### Measuring frame delivery on Quest
 
-[Open with the FPS counter](https://wildelmo.github.io/quest-desert-fireworks-vr/?stats=1)
-in Quest Browser and enter VR. Look beside the left controller for the number of
-app frames delivered in the last second. The counter is off on the normal URL.
+Click the **left thumbstick** in VR to show or hide the frame rate on your left wrist.
+It also counts missed frames. The headset covers each one by repeating the last
+picture, so looking around stays smooth while moving things stutter. The menu has
+the same switch for screens, and `?stats=1` turns it on from the address.
 Compare the view of the stand, holding a rocket, and watching the show.
 
 - VR renders at 80% of native width and height. The lamp, torch and campfire

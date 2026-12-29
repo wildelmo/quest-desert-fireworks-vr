@@ -1,0 +1,173 @@
+// The launch console at camp: one big lever, a flight stick and a clock. Both
+// handles follow the same small contract as the show's plunger, so either hand
+// (or a tap on a screen) works them.
+import * as THREE from 'three';
+import { mergeGeometries } from '../lib/BufferGeometryUtils.js';
+import { terrainHeight } from './terrain.js';
+import { clamp } from './utils.js';
+
+export const CONSOLE = new THREE.Vector3(3.15, 0, -0.95);
+const local = new THREE.Vector3();
+const spot = new THREE.Vector3();
+
+function painted(parts) {
+  return mergeGeometries(parts.map(([g, color]) => {
+    const c = new THREE.Color(color), n = g.attributes.position.count;
+    const a = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) c.toArray(a, i * 3);
+    g.setAttribute('color', new THREE.BufferAttribute(a, 3));
+    return g;
+  }));
+}
+
+class Handle {
+  constructor(console, kind) {
+    this.console = console;
+    this.kind = kind;
+    this.grabbed = false;
+    this.root = new THREE.Group();
+    this.tip = new THREE.Object3D();
+    this.root.add(this.tip);
+  }
+  get armed() { return this.kind === 'lever' ? this.console.site.state === 'ready' : this.console.site.canFly; }
+  get label() { return this.console.label(this.kind); }
+  barWorldPos(out) { return this.tip.getWorldPosition(out); }
+  beginGrab() {
+    if (this.grabbed) return false;
+    if (this.kind === 'stick' && !this.console.site.takeStick('hand')) return false;
+    this.grabbed = true;
+    return true;
+  }
+  endGrab() {
+    this.grabbed = false;
+    if (this.kind === 'stick' && this.console.site.pilot === 'hand') this.console.site.takeStick(null);
+  }
+  autoPlunge() {
+    const { site } = this.console;
+    if (this.kind === 'lever') { if (site.start()) this.console.throwLever(); }
+    else site.takeStick(site.pilot ? null : 'screen');
+  }
+  dragTo(hand, source) {
+    if (!this.grabbed) return;
+    const { console: c } = this;
+    c.root.updateMatrixWorld();
+    c.root.worldToLocal(local.copy(hand)).sub(this.root.position);
+    if (this.kind === 'lever') {
+      const before = c.lever;
+      c.lever = clamp(Math.atan2(-local.z, Math.max(0.04, local.y)) / 0.62, -1, 1);
+      if (((before * 5) | 0) !== ((c.lever * 5) | 0)) source?.pulse?.(0.25, 22);
+      if (before < 0.82 && c.lever >= 0.82) {
+        const ok = c.site.start();
+        source?.pulse?.(ok ? 1 : 0.2, ok ? 220 : 60);
+      }
+    } else {
+      const { steer } = c.site;
+      steer.x = clamp(local.x / 0.13, -1, 1);
+      steer.z = clamp(local.z / 0.13, -1, 1);
+    }
+  }
+}
+
+export class Console {
+  constructor(scene, site, audio, yaw) {
+    this.site = site;
+    this.audio = audio;
+    const root = (this.root = new THREE.Group());
+    root.name = 'Launch console';
+    root.position.copy(CONSOLE);
+    root.position.y = terrainHeight(CONSOLE.x, CONSOLE.z);
+    root.rotation.y = yaw;
+    scene.add(root);
+    const box = (w, h, d, x, y, z, tilt = 0) => new THREE.BoxGeometry(w, h, d).rotateX(tilt).translate(x, y, z);
+    const paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.25, emissive: 0x24180f });
+    root.add(new THREE.Mesh(painted([
+      [box(0.5, 0.04, 0.36, 0, 0.02, 0), 0x20242c],
+      [box(0.3, 0.8, 0.2, 0, 0.42, -0.02), 0x39414f],
+      [box(0.74, 0.09, 0.42, 0, 0.86, 0, 0.3), 0xc9702a],
+      [box(0.68, 0.02, 0.36, 0, 0.907, 0.012, 0.3), 0x1c2028],
+      [box(0.5, 0.25, 0.05, 0, 1.075, -0.2, -0.16), 0x20242c],
+    ]), paint));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 256;
+    this.ctx = canvas.getContext('2d');
+    this.map = new THREE.CanvasTexture(canvas);
+    this.map.colorSpace = THREE.SRGBColorSpace;
+    const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.23), new THREE.MeshBasicMaterial({ map: this.map, toneMapped: false }));
+    screen.position.set(0, 1.079, -0.172);
+    screen.rotation.x = -0.16;
+    root.add(screen);
+
+    const bar = (r, h, y, n = 8) => new THREE.CylinderGeometry(r, r, h, n).translate(0, y, 0);
+    this.leverHandle = new Handle(this, 'lever');
+    this.leverHandle.root.position.set(-0.2, 0.9, 0.04);
+    this.leverHandle.tip.position.y = 0.22;
+    this.leverHandle.root.add(new THREE.Mesh(painted([
+      [bar(0.012, 0.22, 0.11), 0x9aa3b0],
+      [new THREE.CylinderGeometry(0.026, 0.026, 0.14, 10).rotateZ(Math.PI / 2).translate(0, 0.22, 0), 0xe0321f],
+    ]), paint));
+    this.stick = new Handle(this, 'stick');
+    this.stick.root.position.set(0.2, 0.9, 0.04);
+    this.stick.tip.position.y = 0.15;
+    this.stick.root.add(new THREE.Mesh(painted([
+      [bar(0.011, 0.12, 0.05), 0x9aa3b0],
+      [new THREE.CylinderGeometry(0.024, 0.02, 0.11, 10).translate(0, 0.14, 0), 0x14171d],
+      [new THREE.SphereGeometry(0.014, 8, 5).translate(0, 0.2, 0.004), 0x4be0ff],
+    ]), paint));
+    root.add(this.leverHandle.root, this.stick.root);
+    this.lever = -1;
+    this.handles = [this.leverHandle, this.stick];
+    root.updateMatrixWorld(true);
+  }
+
+  throwLever() { this.falling = true; }
+
+  label(kind) {
+    const { site } = this;
+    if (kind === 'stick') return site.canFly ? (site.pilot ? 'Let go · Autopilot lands it' : 'Fly the booster home by hand') : 'Flight stick · Wakes when the booster comes home';
+    return site.state === 'ready' ? (site.blocked?.() ? 'The launch waits for the show to end' : 'Launch the rocket') : 'Launch in progress';
+  }
+
+  // Big line, small line and color for the clock face
+  text() {
+    const { site } = this, { state } = site;
+    const t = Math.max(0, site.clock);
+    const plus = (s) => 'T+' + Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+    if (state === 'ready') return site.blocked?.() ? ['HOLD', 'Show in progress', '#ffcf7a'] : ['GO', 'Push the red lever to launch', '#8dffb0'];
+    if (state === 'count') return ['T-' + Math.ceil(-site.clock), site.clock < -9 ? 'Fueling complete' : site.clock < -3 ? 'All systems go' : 'Main engine start', '#ffd584'];
+    if (state === 'flight') return [plus(site.flight.t), Math.round((site.flight.y - 18) / 10) * 10 + ' m', '#ffffff'];
+    if (state === 'coast') return [plus(33 + t), 'Booster turning for home', '#ffffff'];
+    if (state === 'return') return [Math.max(0, Math.round((site.back.y - 27) / 10) * 10) + ' m', site.pilot ? 'You have control' : 'Grab the stick to fly it', site.pilot ? '#7fe9ff' : '#ffd584'];
+    if (state === 'caught') return ['CAUGHT', site.byHand ? 'Flown by hand. Superb.' : 'Booster is in the arms', '#8dffb0'];
+    if (state === 'lost') return ['LOST', 'Next rocket on the way', '#ff8a70'];
+    return ['STACKING', 'Next rocket on the way', '#ffd584'];
+  }
+
+  update(dt) {
+    if (this.falling) {
+      this.lever = Math.min(1, this.lever + dt * 5);
+      if (this.lever === 1) this.falling = false;
+    } else if (!this.leverHandle.grabbed && (this.site.state === 'ready' || this.lever < 0.82))
+      this.lever = Math.max(-1, this.lever - dt * 1.6);
+    this.leverHandle.root.rotation.x = -0.62 * this.lever;
+    const { steer, pilot } = this.site;
+    this.stick.root.rotation.set(pilot ? steer.z * 0.4 : 0, 0, pilot ? -steer.x * 0.4 : 0);
+    const lines = this.text(), key = lines.join();
+    if (key === this.key) return;
+    this.key = key;
+    const { ctx: g } = this;
+    g.fillStyle = '#081019';
+    g.fillRect(0, 0, 512, 256);
+    g.textAlign = 'center';
+    g.fillStyle = lines[2];
+    g.font = '900 ' + (lines[0].length > 6 ? 96 : 132) + 'px sans-serif';
+    g.fillText(lines[0], 256, 145, 490);
+    g.fillStyle = '#c4d2e6';
+    g.font = '600 36px sans-serif';
+    g.fillText(lines[1], 256, 215, 490);
+    this.map.needsUpdate = true;
+  }
+
+  distanceTo(point) { return this.root.getWorldPosition(spot).distanceTo(point); }
+}

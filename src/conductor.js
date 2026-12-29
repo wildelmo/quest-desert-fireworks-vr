@@ -64,7 +64,8 @@ export class Conductor {
 
   toggleShow() {
     this.resetLoop();
-    const { show, detonator } = this.world;
+    const { show, detonator, launch } = this.world;
+    if (launch?.busy) return;
     if (show.running) show.stop();
     else if (detonator.anim === 'down') detonator.rearm();
     else detonator.autoPlunge();
@@ -173,6 +174,57 @@ function icon(effect, i) {
   );
 }
 
+// Steering from a flat screen: drag anywhere, or use the arrow keys. The craft
+// leans the way you push, as seen from camp.
+function setupFlying(ix) {
+  const { launch } = ix.world, canvas = ix.renderer.domElement;
+  const keys = new Set();
+  let grip = null;
+  const flying = () => launch.pilot === 'screen';
+  const apply = () => {
+    if (!flying() || grip) return;
+    launch.steer.x = Number(keys.has('ArrowRight')) - Number(keys.has('ArrowLeft'));
+    launch.steer.z = Number(keys.has('ArrowDown')) - Number(keys.has('ArrowUp'));
+  };
+  // Capture, so a drag that steers never also launches a firework.
+  canvas.addEventListener('pointerdown', (e) => {
+    if (!flying()) return;
+    grip = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    canvas.setPointerCapture(e.pointerId);
+    e.stopImmediatePropagation();
+  }, true);
+  canvas.addEventListener('pointermove', (e) => {
+    if (grip?.id !== e.pointerId) return;
+    e.stopImmediatePropagation();
+    if (!flying()) return;
+    launch.steer.x = clamp((e.clientX - grip.x) / 90, -1, 1);
+    launch.steer.z = clamp((e.clientY - grip.y) / 90, -1, 1);
+  }, true);
+  for (const name of ['pointerup', 'pointercancel']) canvas.addEventListener(name, (e) => {
+    if (grip?.id !== e.pointerId) return;
+    grip = null;
+    e.stopImmediatePropagation();
+    apply();
+  }, true);
+  window.addEventListener('keydown', (e) => {
+    if (!e.code.startsWith('Arrow')) return;
+    // Reaching for the arrows is asking for control.
+    if (launch.canFly && !launch.pilot && !ix.renderer.xr.isPresenting) launch.takeStick('screen');
+    keys.add(e.code);
+    if (flying()) e.preventDefault();
+    apply();
+  });
+  window.addEventListener('keyup', (e) => {
+    keys.delete(e.code);
+    apply();
+  });
+  window.addEventListener('blur', () => {
+    keys.clear();
+    grip = null;
+    apply();
+  });
+}
+
 export function setupStage(ix, director, enterCamp, exit) {
   const { camera, renderer, world } = ix;
   const ui = document.querySelector('#play-ui');
@@ -188,7 +240,9 @@ export function setupStage(ix, director, enterCamp, exit) {
   let active = false,
     pointer = null,
     messageUntil = 0,
-    lastShowing = false;
+    lastShowing = false,
+    lastFlying = false;
+  const look = new THREE.Vector3(), from = new THREE.Vector3();
   let idleAt = 0;
   const wake = () => {
     if (!active) return;
@@ -288,10 +342,28 @@ export function setupStage(ix, director, enterCamp, exit) {
   document.querySelector('#camp').onclick = enterCamp;
   document.querySelector('#back-btn').onclick = exit;
   toggle.onclick = () => director.toggleShow();
+  const { launch } = world;
+  const rocket = document.querySelector('#launch-rocket');
+  const stick = document.querySelector('#fly');
+  rocket.onclick = () => {
+    if (launch.state === 'count') launch.abort();
+    else if (launch.start()) {
+      launch.console.throwLever();
+      message('Turning toward the pad');
+    }
+  };
+  stick.onclick = () => launch.takeStick(launch.pilot ? null : 'screen');
+  setupFlying(ix);
   loop.onclick = () => director.toggleLoop();
   function layout() {
     const narrow = camera.aspect < 0.88;
     const showing = world.show.running || world.detonator.anim === 'down';
+    if (launch.busy) {
+      camera.fov = narrow ? 88 : 72;
+      camera.updateProjectionMatrix();
+      ix.player.position.set(3, 0, 1);
+      return;
+    }
     camera.fov = narrow ? 96 : showing ? 84 : 67;
     camera.rotation.set(narrow ? 0.46 : showing ? 0.49 : 0.285, 0, 0);
     camera.updateProjectionMatrix();
@@ -325,8 +397,36 @@ export function setupStage(ix, director, enterCamp, exit) {
       active = false;
       canvas.style.cursor = '';
     },
-    update() {
+    update(dt = 0.016) {
       if (!active) return;
+      const flying = launch.busy;
+      if (flying !== lastFlying) {
+        lastFlying = flying;
+        layout();
+      }
+      if (flying) {
+        // Follow the rocket. Only ever on a flat screen, never in a headset.
+        const d = launch.focus(look).sub(camera.getWorldPosition(from));
+        const k = 1 - Math.exp(-dt * 2.4);
+        const turn = Math.atan2(-d.x, -d.z) - ix.player.rotation.y;
+        ix.player.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * k;
+        const lift = Math.max(0.3, Math.atan2(d.y, Math.hypot(d.x, d.z)));
+        camera.rotation.x += (Math.min(1.35, lift) - camera.rotation.x) * k;
+      }
+      const showLabel = launch.state === 'count' ? 'Abort' : 'Launch';
+      if (rocket.textContent !== showLabel) rocket.textContent = showLabel;
+      rocket.hidden = flying && launch.state !== 'count' || world.show.running;
+      toggle.hidden = flying;
+      ui.classList.toggle('launching', flying);
+      stick.hidden = !launch.canFly;
+      const pilotLabel = launch.pilot ? 'Autopilot' : 'Fly it home';
+      if (stick.textContent !== pilotLabel) stick.textContent = pilotLabel;
+      if (flying) {
+        const [big, small] = launch.console.text();
+        hint.textContent = launch.pilot ? big + ' · Drag to steer into the arms' : big + ' · ' + small;
+        hint.style.opacity = '1';
+        messageUntil = ix.fireworks.time + 1;
+      }
       if (pointer && !writing) shoot(pointer.x, pointer.y, true);
       if (ix.fireworks.time > messageUntil) hint.style.opacity = '0';
       const showing = world.show.running || world.detonator.anim === 'down';

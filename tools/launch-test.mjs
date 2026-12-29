@@ -1,0 +1,122 @@
+// Drive a whole launch and return in the real game: state order, budgets,
+// recovery after a failure, console handles, and the frame rate switch.
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
+import { launchTestBrowser } from './test-browser.mjs';
+
+const base = process.env.TEST_URL || 'http://127.0.0.1:8086';
+const server = process.env.TEST_URL ? null
+  : spawn(process.execPath, ['tools/serve.mjs'], { env: { ...process.env, PORT: '8086' }, stdio: 'ignore', windowsHide: true });
+let browser;
+try {
+  for (let i = 0; ; i++) {
+    try { if ((await fetch(base)).ok) break; } catch {}
+    if (i === 100) throw new Error('Server did not start');
+    await delay(100);
+  }
+  browser = await launchTestBrowser();
+  const page = await browser.newPage({ viewport: { width: 480, height: 360 } });
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(base + '/?autostart=desktop');
+  await page.waitForFunction(() => window.__app?.audio.ready && window.__app.scene.getObjectByName('Milky Way')?.children.length, null, { timeout: 60000 });
+  const out = await page.evaluate(async () => {
+    const { world, fireworks: fw, renderer, scene, camera, player, pool, interactions: ix, director, THREE } = window.__app;
+    renderer.setAnimationLoop(null);
+    renderer.xr.dispatchEvent({ type: 'sessionstart' });
+    renderer.setAnimationLoop(null);
+    const L = world.launch, checks = {}, seen = [], peak = { calls: 0, triangles: 0, clouds: 0, rumble: 0 };
+    const lights = () => { let n = 0; scene.traverseVisible((o) => { if (o.isLight) n++; }); return n; };
+    const base = lights(), programs = () => renderer.info.programs.length;
+    let steady = true;
+    const step = (s, until, draw = true) => {
+      for (let i = 0; i < s * 30; i++) {
+        const t = fw.time + 1 / 30;
+        camera.getWorldPosition(L.eyeAt);
+        world.update(1 / 30, t);
+        fw.update(1 / 30, t);
+        ix.update(1 / 30, t);
+        if (seen.at(-1) !== L.state) seen.push(L.state);
+        peak.rumble = Math.max(peak.rumble, L.rumble);
+        if (draw && i % 60 === 0) {
+          const f = L.focus(new THREE.Vector3()).sub(L.eyeAt);
+          player.rotation.set(0, Math.atan2(-f.x, -f.z), 0);
+          camera.rotation.set(Math.min(1.2, Math.atan2(f.y, Math.hypot(f.x, f.z))), 0, 0);
+          pool.update(t, 480, 360);
+          renderer.render(scene, camera);
+          peak.calls = Math.max(peak.calls, renderer.info.render.calls);
+          peak.triangles = Math.max(peak.triangles, renderer.info.render.triangles);
+          peak.clouds = Math.max(peak.clouds, L.clouds.live.length);
+          if (lights() !== base) steady = false;
+        }
+        if (until?.()) return true;
+      }
+      return !until;
+    };
+    step(1);
+    // look all the way around, so camp's own materials are ready too
+    for (const pitch of [-0.7, 0, 0.8]) for (let a = 0; a < 6; a++) {
+      player.rotation.set(0, a, 0);
+      camera.rotation.set(pitch, 0, 0);
+      renderer.render(scene, camera);
+    }
+    const idle = programs(), known = new Set(renderer.info.programs.map((q) => q.cacheKey));
+    // the lever, worked by a hand
+    const lever = L.console.leverHandle, at = new THREE.Vector3();
+    const hand = (h, x, y, z) => L.console.root.localToWorld(at.set(x, y, z).add(h.root.position));
+    checks.leverGrab = lever.beginGrab() && !lever.beginGrab();
+    L.console.root.updateMatrixWorld(true);
+    for (let i = 0; i <= 10; i++) lever.dragTo(hand(lever, 0, 0.17, 0.12 - i * 0.03), null);
+    lever.endGrab();
+    checks.leverStarts = L.state === 'count';
+    director.toggleShow();
+    checks.showWaits = !world.show.running && world.detonator.anim !== 'down';
+    L.failAt = null;
+    checks.stickAsleep = !L.console.stick.beginGrab();
+    let darkness = null, sound = null;
+    checks.returns = step(75, () => {
+      if (darkness === null && L.fire.ambient > 0.2) darkness = L.clock;
+      if (sound === null && L.rumble > 0.2) sound = L.clock;
+      return L.state === 'return';
+    });
+    checks.lightBeforeSound = darkness < sound - 0.3;
+    checks.caught = step(50, () => L.state === 'caught' || L.state === 'lost') && L.state === 'caught';
+    checks.readyAgain = step(70, () => L.state === 'ready');
+    checks.order = seen.join() === 'ready,count,flight,coast,return,caught,stacking,ready';
+    checks.lightCountSteady = steady;
+    checks.noRecompileOfLitScene = programs() === idle;
+    checks.quietAfter = L.fire.power === 0 && L.rumble === 0 && !L.roar && !L.crackling;
+    // a failure clears up after itself
+    L.start();
+    L.failAt = 5;
+    checks.explodes = step(22, () => L.state === 'lost');
+    checks.recovers = step(40, () => L.state === 'ready');
+    // hand flying from the console
+    L.start();
+    L.failAt = null;
+    step(75, () => L.state === 'return', false);
+    const stick = L.console.stick;
+    checks.stickWakes = stick.beginGrab() && L.pilot === 'hand';
+    stick.dragTo(hand(stick, 0.2, 0.15, -0.065), null);
+    checks.stickSteers = L.steer.x === 1 && Math.abs(L.steer.z + 0.5) < 0.01;
+    stick.endGrab();
+    checks.autopilotTakesOver = L.pilot === null;
+    L.abort();
+    checks.abortClean = L.state === 'ready' && L.clouds.live.length === 0 && L.ship.visible;
+    document.querySelector('#fps-btn').click();
+    checks.rateOn = !document.querySelector('#fps').hidden;
+    ix.onRate();
+    checks.rateOff = document.querySelector('#fps').hidden;
+    return { checks, peak, compiled: renderer.info.programs.filter((q) => !known.has(q.cacheKey)).map((q) => q.cacheKey.slice(0, 60)) };
+  });
+  console.log(JSON.stringify(out, null, 2));
+  for (const [name, ok] of Object.entries(out.checks)) assert.equal(ok, true, name);
+  assert.ok(out.peak.calls <= 60 && out.peak.triangles < 110000, 'launch budget');
+  assert.ok(out.peak.rumble > 0.6, 'felt through the controllers');
+  assert.deepEqual(errors, []);
+  console.log('PASS: launch, return, catch, failure and hand flying.');
+} finally {
+  await browser?.close();
+  server?.kill();
+}

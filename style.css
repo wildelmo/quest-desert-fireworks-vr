@@ -35,7 +35,7 @@ body {
 }
 /* A saved first frame covers texture loading and shader compilation. */
 body.loading {
-  background: #080c1c url(assets/textures/title.webp?v=24) center/cover no-repeat;
+  background: #080c1c url(assets/textures/title.webp?v=25) center/cover no-repeat;
 }
 body.loading canvas {
   opacity: 0;
@@ -319,6 +319,13 @@ b {
 .links {
   gap: clamp(10px, 4vw, 30px);
 }
+/* Clear the view of the pad. Tapping the sky still sends up a firework. */
+.launching :is(#choices, #draw, #loop, #camp) {
+  display: none;
+}
+#fly {
+  color: var(--gold);
+}
 #draw {
   gap: 0.34em;
 }
@@ -332,8 +339,25 @@ b {
     font-size: 13px;
   }
 }
+
 .links button {
+  white-space: nowrap;
   padding: 12px 2px 6px;
+}
+#fps {
+  position: fixed;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9;
+  pointer-events: none;
+  font: 700 14px monospace;
+  color: #90ffe3;
+  text-shadow: 0 1px 4px #000;
+}
+#fps-btn[aria-pressed='true'] {
+  color: var(--gold);
+  border-color: var(--gold);
 }
 #hud {
   display: none;

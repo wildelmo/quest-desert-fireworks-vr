@@ -463,6 +463,7 @@ export class Interactions {
         }
       }
       if (h === holderHand) amp = Math.max(amp, 0.15 * this._glowMax);
+      amp = Math.max(amp, this.world.launch.rumble);
       h.setRumble(amp);
     }
 
@@ -746,7 +747,7 @@ export class XRHand {
     // a detonator's T-handle competes on distance like anything else — a
     // belt draped over the box must still be grabbable — and only one hand
     // can own a plunger at a time
-    for (const det of this.ix.world.detonators ?? []) {
+    for (const det of this.ix.world.handles ?? []) {
       if (det.grabbed) continue;
       const detD = det.barWorldPos(_v2).distanceTo(gripPos);
       if (detD < 0.17 && detD < bestD && det.beginGrab()) {
@@ -827,6 +828,12 @@ export class XRHand {
       director.toggleLoop();
       this.pulse(0.4,65);
     }
+    const rate = !right && !!gp.buttons?.[3]?.pressed;
+    if (rate && !this._rateDown) {
+      this.ix.onRate?.();
+      this.pulse(0.3, 45);
+    }
+    this._rateDown = rate;
     this._loopDown = loop;
     this._effectDown = change;
     this._showDown = show;
@@ -1220,6 +1227,11 @@ export class DesktopControls {
     });
   }
 
+  watchLaunch() {
+    this.follow = { launch: true, until: Infinity };
+    this.atStand = false;
+  }
+
   faceStand() {
     this.follow = null;
     // Keep both the shelf and planting area in reach when the screen
@@ -1273,7 +1285,7 @@ export class DesktopControls {
     this.raycaster.setFromCamera(this.cursor, this.ix.camera);
     const pick = pointed(this.ix, this.raycaster);
     if (pick) return pick;
-    for (const det of this.ix.world.detonators) {
+    for (const det of this.ix.world.handles) {
       const hit = this.raycaster.intersectObject(det.root, true)[0];
       if (hit && hit.distance < 5) return { det };
     }
@@ -1320,6 +1332,7 @@ export class DesktopControls {
     }
     if (!this.held && hit?.det) {
       hit.det.autoPlunge();
+      if (this.ix.world.launch.busy) this.watchLaunch();
       return;
     }
     if (canLight(hit?.item) && (!this.held || this.held.isTorch)) {
@@ -1377,7 +1390,17 @@ export class DesktopControls {
     if (this.follow) {
       const { item, until } = this.follow;
       const remaining = until - ix.fireworks.time;
-      if (remaining <= 0) {
+      if (this.follow.launch) {
+        const { launch } = ix.world;
+        if (!launch.busy || launch.state === 'stacking') this.follow = null;
+        else {
+          const d = launch.focus(_v1).sub(ix.camera.getWorldPosition(_v2));
+          const turn = Math.atan2(-d.x, -d.z) - this.yaw;
+          const k = 1 - Math.exp(-dt * 2.2);
+          this.yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * k;
+          this.pitch += (clamp(Math.atan2(d.y, Math.hypot(d.x, d.z)), -0.1, 1.35) - this.pitch) * k;
+        }
+      } else if (remaining <= 0) {
         if (item.orb) {
           this.yaw = this.follow.yaw;
           this.pitch = this.follow.pitch;
@@ -1441,6 +1464,7 @@ export class DesktopControls {
         : canLight(hit.item)
           ? 'Tap to light ' + hit.item.design.name
           : 'Take ' + actionFor(hit.item);
+    else if (hit?.det?.label) msg = hit.det.label;
     else if (hit?.det) msg = hit.det.armed ? 'Start the show' : 'Show in progress';
     else if (this.follow) msg = 'Following the launch · Drag to take control';
     else if (count) msg = 'Tap a planted firework to light it';

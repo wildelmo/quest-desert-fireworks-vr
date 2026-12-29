@@ -117,60 +117,83 @@ export class XRFramePacing {
   }
 }
 
-// Opt-in headset check. Count animation callbacks on the runtime clock.
+// The frame rate counter, off until asked for. Missed frames matter more than
+// the average: the headset repeats an old picture for each one, which shows up
+// as moving things stuttering. Count animation callbacks on the runtime clock.
 // A small label on the left wrist refreshes once a second, including late
 // frames, without a GPU readback or screen-space overlay.
 export class WristRate {
-  constructor() {
+  constructor(enabled = false) {
+    this.enabled = enabled;
     this.reset();
   }
 
+  toggle(on = !this.enabled) {
+    this.enabled = on;
+    this.reset();
+    return on;
+  }
+
   reset() {
-    this.start = null;
-    this.count = 0;
+    this.start = this.last = null;
+    this.count = this.missed = 0;
     this.rate = null;
     if (this.badge) this.badge.visible = false;
   }
 
-  update(timestamp, hands) {
+  // Returns { rate, missed } once a second.
+  sample(timestamp, hz) {
+    if (!this.enabled) return null;
     if (this.start === null) {
-      this.start = timestamp;
-      return;
+      this.start = this.last = timestamp;
+      return null;
     }
     this.count++;
+    this.missed += Math.max(0, Math.round(((timestamp - this.last) * hz) / 1000) - 1);
+    this.last = timestamp;
     const span = timestamp - this.start;
-    if (span < 1000) return;
-    const rate = Math.round((this.count * 1000) / span);
-    this.count = 0;
+    if (span < 1000) return null;
+    const result = { rate: Math.round((this.count * 1000) / span), missed: this.missed };
+    this.count = this.missed = 0;
     this.start = timestamp;
+    return result;
+  }
+
+  update(timestamp, hands, hz = 72) {
+    const result = this.sample(timestamp, hz);
+    if (!result) return;
+    const { rate, missed } = result;
     const left = hands.find((h) => h.handedness === 'left' && h.gamepad);
     if (!left) return;
     if (!this.badge) {
       const canvas = document.createElement('canvas');
       canvas.width = 256;
-      canvas.height = 72;
+      canvas.height = 112;
       this.ctx = canvas.getContext('2d');
       const map = new THREE.CanvasTexture(canvas);
       map.colorSpace = THREE.SRGBColorSpace;
       this.badge = new THREE.Sprite(new THREE.SpriteMaterial({ map, depthWrite: false, toneMapped: false }));
       this.badge.name = 'App FPS';
-      this.badge.scale.set(0.112, 0.0315, 1);
+      this.badge.scale.set(0.112, 0.049, 1);
       this.badge.position.set(-0.093, 0.006, 0.012);
     }
     if (this.badge.parent !== left.grip) left.grip.add(this.badge);
     this.badge.visible = true;
-    if (this.rate === rate) return;
-    this.rate = rate;
+    const key = rate + '/' + missed;
+    if (this.rate === key) return;
+    this.rate = key;
     const ctx = this.ctx;
-    ctx.clearRect(0, 0, 256, 72);
+    ctx.clearRect(0, 0, 256, 112);
     ctx.fillStyle = '#061323ee';
     ctx.beginPath();
-    ctx.roundRect(0, 0, 256, 72, 20);
+    ctx.roundRect(0, 0, 256, 112, 20);
     ctx.fill();
-    ctx.fillStyle = rate >= 60 ? '#90ffe3' : '#ffd584';
+    ctx.fillStyle = missed <= hz * 0.05 ? '#90ffe3' : '#ffd584';
     ctx.font = 'bold 46px sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(rate + ' FPS', 128, 53);
+    ctx.font = '30px sans-serif';
+    ctx.fillText(missed + ' missed', 128, 93);
     this.badge.material.map.needsUpdate = true;
   }
 }

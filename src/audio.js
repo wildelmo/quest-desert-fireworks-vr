@@ -13,7 +13,7 @@ import {
   renderWindLoop, renderThud, renderTick, renderDesertIR,
   renderFirecrackerLoop, renderCrackerPop, renderWaterfallLoop,
   renderRustle, renderCrunch,
-  renderKnock, renderSwing, renderWhistle, renderCreak,
+  renderKnock, renderSwing, renderWhistle, renderCreak, renderRocketRoar, renderRocketCrackle,
 } from './synth.js';
 
 const SPEED_OF_SOUND = 340;
@@ -30,6 +30,11 @@ export const AUDIO_LIMITS = Object.freeze({
   loops: 8,
   hrtf: 2,
 });
+
+const LAUNCH_CLIPS = {
+  countdown: 'countdown.mp3', returning: 'booster-returning.mp3',
+  landing: 'landing-burn.mp3', caught: 'booster-caught.mp3',
+};
 
 const finitePosition = (p) => p && [p.x, p.y, p.z].every(Number.isFinite);
 
@@ -181,10 +186,13 @@ export class AudioEngine {
     variants('swing', 2, (s) => renderSwing(ctx, s));
     variants('whistle', 3, (s) => renderWhistle(ctx, s));
     variants('creak', 2, (s) => renderCreak(ctx, s));
+    variants('roar', 1, (s) => renderRocketRoar(ctx, s));
+    variants('rocketCrackle', 1, (s) => renderRocketCrackle(ctx, s));
     this.lib = lib;
 
     if (ctx.state === 'suspended') await ctx.resume();
     this.ready = true;
+    this._loadLaunchClips();
 
     // ambience bed (non-positional, very quiet); the world drives its
     // level through setWindLevel — if it never does, gust on our own
@@ -195,6 +203,20 @@ export class AudioEngine {
       this._gust = clamp(this._gust + (Math.random() * 2 - 1) * 0.35, 0, 1);
       this._setWindGain(this._gust, 1.4);
     }, 2600);
+  }
+
+  // Recorded clips arrive in the background. play() quietly skips any that
+  // are missing, and the console's beeps carry the count on their own.
+  async _loadLaunchClips() {
+    await Promise.all(Object.entries(LAUNCH_CLIPS).map(async ([name, file]) => {
+      try {
+        const res = await fetch('assets/launch/' + file);
+        if (!res.ok) throw new Error(res.status);
+        this.lib[name] = [await this.ctx.decodeAudioData(await res.arrayBuffer())];
+      } catch (err) {
+        console.warn('Launch clip unavailable', file, err);
+      }
+    }));
   }
 
   /**
