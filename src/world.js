@@ -5,8 +5,10 @@
 // scorch), and the ambient life that keeps the desert breathing between
 // bursts: wind-blown dust, moths at the flames, shooting stars via sky.js.
 
+import { LaunchSite } from './launch-site.js';
+import { CONSOLE } from './launch-console.js';
 import * as THREE from 'three';
-import { createTerrain, terrainHeight, terrainNormal } from './terrain.js';
+import { createTerrain, terrainHeight, terrainNormal, PAD_X, PAD_Z, PAD_FLAT } from './terrain.js';
 import { buildShore } from './shore.js';
 import { createPlaya } from './playa.js';
 import { createSky, createNightEnvMap, MOON_DIR } from './sky.js';
@@ -966,7 +968,8 @@ function buildRockField(scene, decals, obstacles) {
         if (Math.abs(x) < 342 && Math.abs(z) < 342 && Math.hypot((x-4)/78,(z+45)/41) > 1) break;
       }
       // hero boulders: 2.5-4 m landmarks in the near-mid field
-      const s = hero ? 1.25 + rand() * 0.75 : set.sMin + rand() * rand() * 1.6;
+      let s = hero ? 1.25 + rand() * 0.75 : set.sMin + rand() * rand() * 1.6;
+      if (onPad(x, z)) s = 0;
       e.set(rand() * 3, rand() * 3, rand() * 3);
       q.setFromEuler(e);
       m.compose(
@@ -1260,7 +1263,7 @@ function buildVegetation(scene) {
     for (let i = 0; i < sp.count; i++) {
       const [x, z] = spot();
       q.setFromAxisAngle(Y_AXIS, rand() * Math.PI * 2);
-      const w = randLerp(rand, sp.sx);
+      const w = randLerp(rand, sp.sx) * (onPad(x, z) ? 0 : 1);
       m.compose(
         p.set(x, terrainHeight(x, z) - 0.02, z),
         q,
@@ -1275,6 +1278,9 @@ function buildVegetation(scene) {
 const randLerp = (rand, [a, b]) => a + rand() * (b - a);
 
 // ---------------------------------------------------------------------------
+
+const onPad = (x, z) => Math.hypot(x - PAD_X, z - PAD_Z) < PAD_FLAT + 8;
+const ENGINE_LIGHT = new THREE.Color(1, 0.52, 0.22);
 
 export function createWorld(scene, fireworks, pool, audio) {
   // -- light rig --
@@ -1307,7 +1313,7 @@ export function createWorld(scene, fireworks, pool, audio) {
 
   // -- terrain & sky --
   scene.add(createTerrain());
-  createPlaya(scene, pool);
+  const lake = createPlaya(scene, pool);
   const sky = createSky(scene, pool);
 
   // fog derives FROM the dome: far terrain and the mesas dissolve into the
@@ -1360,8 +1366,21 @@ export function createWorld(scene, fireworks, pool, audio) {
   }
   decals.addStatic(3.4, 0.6, 0.3, 0.26, 0.45);
   starDrop.show = show;
-  detonator.onFire = () => show.start(detonator.wireCurve);
+  // One big thing at a time: pulled mid-launch, the plunger just springs back.
+  detonator.onFire = () => (launch.busy ? detonator.rearm() : show.start(detonator.wireCurve));
   show.onEnd = () => detonator.rearm();
+
+  const launch = new LaunchSite(scene, fireworks, pool, audio);
+  launch.blocked = () => show.running || detonator.anim === 'down';
+  sky.engine.uEngine.value = lake.uEngine.value = launch.shared.uFire.value;
+  sky.engine.uEngineTint.value = lake.uEngineTint.value = launch.fire.color;
+  launch.shared.uFog.value.copy(sky.fogColor);
+  landingObstacles.push({ x: CONSOLE.x, z: CONSOLE.z, radius: 0.5 }, { x: PAD_X, z: PAD_Z, radius: 13 });
+  decals.addStatic(CONSOLE.x, CONSOLE.z, 0.36, 0.3, 0.6);
+  const moonLight = moon.position.clone().normalize();
+  const _sun = new THREE.Vector3();
+  const MOON_COLOR = moon.color.clone();
+  let engineLit = false;
 
   // ground-scorch contract: the fireworks system stamps char under ground
   // effects via fireworks.groundMark?.(x, z, radius, strength)
@@ -1397,6 +1416,8 @@ export function createWorld(scene, fireworks, pool, audio) {
     stand,
     starDrop,
     detonators: [detonator],
+    launch,
+    handles: [detonator, ...launch.console.handles],
     landingObstacles,
     exitBoard: stand.board,
     setViewport(fbWidth, fbHeight) {
@@ -1412,6 +1433,7 @@ export function createWorld(scene, fireworks, pool, audio) {
       campfire.update(dt, time);
       detonator.update(dt);
       show.update(dt, time);
+      launch.update(dt, time);
       decals.update(dt);
 
       // vegetation leans into the shared wind
@@ -1475,6 +1497,24 @@ export function createWorld(scene, fireworks, pool, audio) {
       const e = Math.min(pulse.energy, 2.6);
       hemi.intensity = HEMI_INTENSITY * (1 + e * 1.05);
       hemi.color.copy(HEMI_SKY).lerp(pulse.color, Math.min(0.65, e * 0.45));
+
+      // Engines outshine the moon, so for a few seconds they borrow its light.
+      // The desert is lit from the rocket's true direction (and on a computer
+      // throws real shadows) with no extra light for the headset to shade.
+      const { fire } = launch;
+      if (fire.ambient > 0.002 || engineLit) {
+        const f = fire.ambient * 3.4;
+        _sun.copy(fire.pos).sub(launch.eyeAt).normalize();
+        _sun.y = Math.max(_sun.y, 0.17);
+        _sun.normalize();
+        const share = f / (f + 0.85);
+        moon.position.copy(moonLight).multiplyScalar(1 - share).addScaledVector(_sun, share).normalize().multiplyScalar(100);
+        moon.intensity = 0.85 + f;
+        moon.color.copy(MOON_COLOR).lerp(ENGINE_LIGHT, share);
+        hemi.intensity += fire.ambient * 1.15;
+        hemi.color.lerp(ENGINE_LIGHT, Math.min(0.6, fire.ambient * 0.62));
+        engineLit = fire.ambient > 0.002;
+      }
     },
   };
 }

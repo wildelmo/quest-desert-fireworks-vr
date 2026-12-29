@@ -8,7 +8,7 @@ import { CELL } from './particles.js';
 const SKY_RADIUS = 1500;
 
 function createSkyDome(pool) {
-  const geo = new THREE.SphereGeometry(SKY_RADIUS, 72, 40);
+  const geo = new THREE.SphereGeometry(SKY_RADIUS, 64, 38);
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
@@ -21,10 +21,14 @@ function createSkyDome(pool) {
       horizonColor: { value: new THREE.Color(0x3b2c47) },
       glowColor: { value: new THREE.Color(0x512836) },
       uMoonDir: { value: MOON_DIR.clone() },
+      uEngine: { value: new THREE.Vector4() },
+      uEngineTint: { value: new THREE.Color() },
       uLights: pool?.uniforms.uLights ?? {value:Array.from({length:8},()=>new THREE.Vector4(0,0,0,0))},
       uTints: pool?.uniforms.uTints ?? {value:Array.from({length:8},()=>new THREE.Color())},
     },
     vertexShader: /* glsl */`
+      uniform vec4 uEngine;
+      uniform vec3 uEngineTint;
       varying vec3 vDir, vScatter;
       uniform vec4 uLights[8];
       uniform vec3 uTints[8];
@@ -39,6 +43,14 @@ function createSkyDome(pool) {
           float cosine = max(dot(toward * inversesqrt(distance2), vDir), 0.);
           float weight = min(uLights[i].w / (360. + distance2 * 0.048), 1.25);
           vScatter += uTints[i] * weight * (0.008 * pow(cosine, 23.) + 0.042 * pow(cosine, 70.));
+        }
+        // A launch turns the haze around it, and the whole low sky, orange.
+        if (uEngine.w > 0.) {
+          vec3 e = normalize(uEngine.xyz - cameraPosition);
+          float c = max(dot(e, vDir), 0.);
+          float low = exp(-max(vDir.y, 0.) * 5.);
+          float far = 1. / (1. + dot(uEngine.xyz - cameraPosition, uEngine.xyz - cameraPosition) * 1.6e-6);
+          vScatter += uEngineTint * uEngine.w * far * (0.035 * pow(c, 5.) + 0.12 * pow(c, 40.) + low * (0.012 + 0.035 * c * c));
         }
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
         gl_Position = projectionMatrix * mv;
@@ -55,7 +67,11 @@ function createSkyDome(pool) {
         col = mix(horizonColor, col, smoothstep(0.0, 0.22, h));
         // dusty warm glow hugging the horizon
         float glow = pow(clamp(1.0 - h * 6.0, 0.0, 1.0), 2.5);
-        col += glowColor * glow * 0.5;
+        // From the top of the tower you can see past the last dune. Below the
+        // horizon the haze settles into the color of the far desert.
+        float below = smoothstep(0.0, -0.05, vDir.y);
+        col += glowColor * glow * 0.5 * (1.0 - below);
+        col *= 1.0 - 0.55 * below;
         float md = max(dot(normalize(vDir), uMoonDir), 0.0);
         col += vec3(0.021, 0.026, 0.043) * (pow(md, 66.0) + 0.06 * pow(md, 9.0));
         // Only illuminate the atmosphere around the actual bursts.
@@ -677,6 +693,7 @@ export function createSky(scene, pool = null) {
 
   return {
     fogColor,
+    engine: du,
     update(dt, time, pulse) {
       su.uTime.value = time;
       for (const s of shooters) s.update(dt, time);

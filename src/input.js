@@ -12,7 +12,8 @@
 
 import * as THREE from 'three';
 import { actionFor, canLight, createPads, lightRow, readyCount, pickupPose, place, placeable, pointed, sand } from './sandbox.js';
-import { Teleport } from './teleport.js';
+import { SPOT_NAMES } from './launch-console.js';
+import { Teleport, landRig } from './teleport.js';
 import { SkyPen } from './skywriting.js';
 import { EFFECTS } from './conductor.js';
 import { terrainHeight, terrainNormal } from './terrain.js';
@@ -56,7 +57,7 @@ export const comfort = {
   bind(camera) {
     if (!COMFORT_VISUALS || this._mesh) return;
     const mat = new THREE.ShaderMaterial({
-      uniforms: { uVig: { value: 0 }, uFlash: { value: 0 } },
+      uniforms: { uVig: { value: 0 }, uFlash: { value: 0 }, uWhite: { value: 0 }, uSoot: { value: 0 } },
       // ndc-based radius: the vignette hugs the screen edge per eye no
       // matter the fov, and the quad itself can be lazily oversized
       vertexShader: `
@@ -68,12 +69,15 @@ export const comfort = {
         }`,
       fragmentShader: `
         uniform float uVig;
-        uniform float uFlash;
+        uniform float uFlash, uWhite, uSoot;
         varying vec2 vNdc;
         void main() {
           float d = length(vNdc);
           float a = clamp(uFlash + uVig * smoothstep(0.55, 1.15, d), 0.0, 1.0);
-          gl_FragColor = vec4(0.0, 0.0, 0.0, a);
+          // ragged smudges around the edge after standing too close
+          float smudge = sin(vNdc.x * 9.0 + 2.0 * sin(vNdc.y * 7.0)) * sin(vNdc.y * 11.0 + 1.3);
+          a = max(a, uSoot * smoothstep(0.35, 1.25, d + 0.16 * smudge) * 0.92);
+          gl_FragColor = vec4(vec3(1.0, 0.96, 0.88) * uWhite, a);
         }`,
       transparent: true, depthTest: false, depthWrite: false,
     });
@@ -95,9 +99,16 @@ export const comfort = {
     this._locoTarget = Math.max(this._locoTarget, clamp(mag, 0, 1) * 0.55);
   },
 
+  /** too close to the engines: white, then a sooty few seconds */
+  whiteOut() {
+    this._flash = this._white = this._soot = 1;
+    this._hold = 1.3;
+    this._fadeDur = 1.1;
+  },
+
   /** snap turn: a 60-80 ms dip to dark */
   snapFlash() {
-    if (!COMFORT_VISUALS) return;
+    if (!COMFORT_VISUALS || this._white) return;
     this._flash = Math.max(this._flash, 0.85);
     this._hold = Math.max(this._hold, 0.07);
     this._fadeDur = 0.07;
@@ -105,6 +116,7 @@ export const comfort = {
 
   clear() {
     this._loco = 0; this._locoTarget = 0; this._flash = 0; this._hold = 0;
+    this._white = this._soot = 0;
     if (this._mesh) this._mesh.visible = false;
   },
 
@@ -115,10 +127,14 @@ export const comfort = {
     this._locoTarget = 0;
     if (this._hold > 0) this._hold -= dt;
     else if (this._flash > 0) this._flash = Math.max(0, this._flash - dt / this._fadeDur);
+    if (this._flash === 0) this._white = 0;
+    if (!this._white) this._soot = Math.max(0, (this._soot ?? 0) - dt / 9);
     if (!this._mat) return;
+    this._mat.uniforms.uWhite.value = this._white ?? 0;
+    this._mat.uniforms.uSoot.value = this._soot;
     this._mat.uniforms.uVig.value = this._loco;
     this._mat.uniforms.uFlash.value = this._flash;
-    this._mesh.visible = this._loco > 0.002 || this._flash > 0.002;
+    this._mesh.visible = this._loco > 0.002 || this._flash > 0.002 || this._soot > 0.002;
   },
 };
 
@@ -229,6 +245,12 @@ export class Interactions {
     // The comfort overlay rides the camera.
     comfort.bind(camera);
     this.pads = createPads(scene);
+
+    world.launch.onToasted = () => {
+      comfort.whiteOut();
+      this.travel('camp');
+      for (const h of this.hands) h.pulse(1, 700, 2);
+    };
 
     // haptic hook for explosions
     fireworks.onBoom = (pos, size) => this.onBoom(pos, size);
@@ -425,6 +447,29 @@ export class Interactions {
     }
   }
 
+  // Jump to a launch viewing spot, facing the rocket with the console in
+  // reach. A headset needs this frame's head pose, so update() does the move.
+  travel(id) {
+    this.destination = id;
+    this.world.launch.moveTo(id);
+  }
+
+  arrive() {
+    const { spot } = this.world.launch;
+    this.destination = null;
+    const { xr } = this.renderer;
+    if (xr.isPresenting) {
+      const pose = xr.getFrame()?.getViewerPose(xr.getReferenceSpace())?.transform;
+      if (!pose) return void (this.destination = spot.id);
+      landRig(this.player, pose, spot.stand, spot.yaw, this.floorOffset);
+    } else {
+      this.player.position.copy(spot.stand);
+      this.desktop?.enabled && this.desktop.arrive(spot);
+    }
+    this.onTeleport();
+    this.audio.playFlat('tick', { gain: 0.26, rate: 1.12 });
+  }
+
   onTeleport() {
     // A discontinuity in tracking space must not turn into a throw.
     for (const hand of this.hands) {
@@ -440,6 +485,7 @@ export class Interactions {
       hand.readStick();
       if (hand.handedness === 'right') right = hand;
     }
+    if (this.destination) this.arrive();
     this.teleportBusy = this.teleport.update(right, time);
 
     // torch lights fuses wherever it is (held or staked): sweep the flame
@@ -463,6 +509,7 @@ export class Interactions {
         }
       }
       if (h === holderHand) amp = Math.max(amp, 0.15 * this._glowMax);
+      amp = Math.max(amp, this.world.launch.rumble);
       h.setRumble(amp);
     }
 
@@ -731,6 +778,11 @@ export class XRHand {
       this.ix.onExit?.();
       return;
     }
+    if (fromTrigger && target?.travel) {
+      this.pulse(0.4, 60, 2);
+      this.ix.travel(target.travel);
+      return;
+    }
     if (fromTrigger && canLight(target?.item)) {
       if (target.item.ignite()) this.pulse(0.65,95,2);
       return;
@@ -746,7 +798,7 @@ export class XRHand {
     // a detonator's T-handle competes on distance like anything else — a
     // belt draped over the box must still be grabbable — and only one hand
     // can own a plunger at a time
-    for (const det of this.ix.world.detonators ?? []) {
+    for (const det of this.ix.world.handles ?? []) {
       if (det.grabbed) continue;
       const detD = det.barWorldPos(_v2).distanceTo(gripPos);
       if (detD < 0.17 && detD < bestD && det.beginGrab()) {
@@ -827,6 +879,12 @@ export class XRHand {
       director.toggleLoop();
       this.pulse(0.4,65);
     }
+    const rate = !right && !!gp.buttons?.[3]?.pressed;
+    if (rate && !this._rateDown) {
+      this.ix.onRate?.();
+      this.pulse(0.3, 45);
+    }
+    this._rateDown = rate;
     this._loopDown = loop;
     this._effectDown = change;
     this._showDown = show;
@@ -836,7 +894,7 @@ export class XRHand {
     const cue = teleport ? (!teleport.valid ? 'Choose another spot' : teleport.pinned ? 'Point to face' : 'Twist to turn') :
       this.pen.active ? 'Skywriting' :
       this.held?.orb ? (this.overCup ? 'Release to launch' : this.held.design.name + ' · Drop') :
-      this._overExit ? 'EXIT' : placeable(this.held) ? this.held.design.name : focus ? actionFor(focus) : null;
+      this._overSpot ? SPOT_NAMES[this._overSpot] : this._overExit ? 'EXIT' : placeable(this.held) ? this.held.design.name : focus ? actionFor(focus) : null;
     if (this._displayIndex !== director.index || this._displayMode !== director.mode || this._lastCue !== cue || this._row !== row) {
       this._row = row;
       this._lastCue = cue;
@@ -869,6 +927,7 @@ export class XRHand {
       const label = teleport ? (teleport.valid ? (teleport.pinned ? 'Release stick to go' : 'Grip pins • Release to go') : 'Trigger cancels') :
         this.pen.active ? 'Release to fire • Trigger cancels' :
         this.held?.orb ? (this.overCup ? 'Star Drop' : 'Drop into glowing ring') :
+        this._overSpot ? 'Trigger to go there' :
         this._overExit ? 'Trigger to leave' :
         placeable(this.held) ? 'Aim down • Trigger to plant' :
         row ? 'Trigger • '+(right?'A':'X')+'  Light all' : focus ?
@@ -1009,6 +1068,7 @@ export class XRHand {
     this.overCup = over;
     this.landing=aiming && placeable(this.held) ? sand(this.ix,this.aim.ray) : null;
     this._overExit=false;
+    this._overSpot=null;
     if (this.ix.teleportBusy || this.pen.active || this.held || this.plunger) {
       if (this.halo) this.halo.visible = false;
       this._hoverItem = null;
@@ -1025,6 +1085,8 @@ export class XRHand {
     }
     const target=aiming ? pointed(this.ix,this.aim) : null;
     this._overExit=!!target?.exit;
+    this._overSpot=target?.travel ?? null;
+    if (this._overSpot) best = null;
     if (!best && target?.item) {
       best=target.item;
       bestD=0.04;
@@ -1039,8 +1101,8 @@ export class XRHand {
       }
       this._hoverItem = best;
     }
-    if (best || this._overExit) {
-      if (this._overExit) this._hoverPt.copy(target.point);
+    if (best || this._overExit || this._overSpot) {
+      if (this._overExit || this._overSpot) this._hoverPt.copy(target.point);
       this._ensureHalo();
       const k = 1 - bestD / HOVER_RADIUS;
       this.halo.visible = true;
@@ -1220,8 +1282,22 @@ export class DesktopControls {
     });
   }
 
+  watchLaunch() {
+    this.follow = { launch: true, until: Infinity };
+    this.atStand = false;
+  }
+
+  arrive(spot) {
+    this.atStand = false;
+    this.yaw = spot.yaw;
+    this.pitch = spot.id === 'camp' ? 0.1 : 0.32;
+    this.follow = this.ix.world.launch.busy ? { launch: true, until: Infinity } : null;
+    this.syncView();
+  }
+
   faceStand() {
     this.follow = null;
+    this.ix.world.launch.moveTo('camp');
     // Keep both the shelf and planting area in reach when the screen
     // narrows. Back away along the view heading, including on tablets.
     const { camera, player } = this.ix;
@@ -1273,7 +1349,7 @@ export class DesktopControls {
     this.raycaster.setFromCamera(this.cursor, this.ix.camera);
     const pick = pointed(this.ix, this.raycaster);
     if (pick) return pick;
-    for (const det of this.ix.world.detonators) {
+    for (const det of this.ix.world.handles) {
       const hit = this.raycaster.intersectObject(det.root, true)[0];
       if (hit && hit.distance < 5) return { det };
     }
@@ -1318,8 +1394,13 @@ export class DesktopControls {
       } else this.toggleGrab();
       return;
     }
+    if (!this.held && hit?.travel) {
+      this.ix.travel(hit.travel);
+      return;
+    }
     if (!this.held && hit?.det) {
       hit.det.autoPlunge();
+      if (this.ix.world.launch.busy) this.watchLaunch();
       return;
     }
     if (canLight(hit?.item) && (!this.held || this.held.isTorch)) {
@@ -1377,7 +1458,17 @@ export class DesktopControls {
     if (this.follow) {
       const { item, until } = this.follow;
       const remaining = until - ix.fireworks.time;
-      if (remaining <= 0) {
+      if (this.follow.launch) {
+        const { launch } = ix.world;
+        if (!launch.busy || launch.state === 'stacking') this.follow = null;
+        else {
+          const d = launch.focus(_v1).sub(ix.camera.getWorldPosition(_v2));
+          const turn = Math.atan2(-d.x, -d.z) - this.yaw;
+          const k = 1 - Math.exp(-dt * 2.2);
+          this.yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * k;
+          this.pitch += (clamp(Math.atan2(d.y, Math.hypot(d.x, d.z)), -0.1, 1.35) - this.pitch) * k;
+        }
+      } else if (remaining <= 0) {
         if (item.orb) {
           this.yaw = this.follow.yaw;
           this.pitch = this.follow.pitch;
@@ -1430,6 +1521,7 @@ export class DesktopControls {
     this.volley.hidden = count < 2;
     let msg = 'Choose a firework · Drag to look around';
     if (hit?.exit) msg = 'Exit to menu';
+    else if (hit?.travel) msg = 'Go to: ' + SPOT_NAMES[hit.travel];
     else if (this.held?.orb) msg = this.held.design.name + ' · Tap the glowing cup to launch';
     else if (this.held?.isTorch) msg = 'Torch · Touch a fuse or tap a firework';
     else if (this.held?.beltPts) msg = 'Crackers · Tap to toss, then tap to light';
@@ -1441,6 +1533,7 @@ export class DesktopControls {
         : canLight(hit.item)
           ? 'Tap to light ' + hit.item.design.name
           : 'Take ' + actionFor(hit.item);
+    else if (hit?.det?.label) msg = hit.det.label;
     else if (hit?.det) msg = hit.det.armed ? 'Start the show' : 'Show in progress';
     else if (this.follow) msg = 'Following the launch · Drag to take control';
     else if (count) msg = 'Tap a planted firework to light it';

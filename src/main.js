@@ -54,16 +54,17 @@ if (params.get('shadows') !== '0') {
 renderer.xr.addEventListener('sessionstart', () => {
   renderer.shadowMap.enabled = params.get('shadows') === '1';
   xrLighting.setActive(true);
+  world.launch.warmUp();
   pacing.reset();
   frameMetrics.reset();
-  wristRate?.reset();
+  wristRate.reset();
 });
 renderer.xr.addEventListener('sessionend', () => {
   renderer.shadowMap.enabled = params.get('shadows') !== '0';
   xrLighting.setActive(false);
   pacing.reset();
   frameMetrics.reset();
-  wristRate?.reset();
+  wristRate.reset();
 });
 document.body.appendChild(renderer.domElement);
 
@@ -171,6 +172,8 @@ function attractStart() {
   utilities.hidden = false;
   attract.active = true;
   audio.setActive(false);
+  world.launch.abort();
+  world.launch.moveTo('camp');
   if (world.show.running) world.show.stop();
   if (world.detonator.anim === 'down') world.detonator.rearm();
   title ??= titleScene(interactions);
@@ -311,7 +314,23 @@ if (params.get('autostart') === 'desktop' || params.get('demo')) {
 // expose for tests / tinkering
 window.__app = { scene, camera, player, renderer, fireworks, world, audio, pool, interactions, director, stage, WIND, THREE };
 const frameMetrics = new FrameMetrics();
-const wristRate = params.get('stats') === '1' ? new WristRate() : null;
+const saved = (() => { try { return localStorage.getItem('fps'); } catch { return null; } })();
+const wristRate = new WristRate(params.get('stats') === '1' || saved === '1');
+const rateBtn = document.querySelector('#fps-btn');
+const rateLabel = document.querySelector('#fps');
+function setRate(on = !wristRate.enabled) {
+  wristRate.toggle(on);
+  try { localStorage.setItem('fps', on ? '1' : '0'); } catch { /* private browsing */ }
+  rateBtn.setAttribute('aria-pressed', String(on));
+  rateBtn.title = on ? 'Hide frame rate' : 'Show frame rate';
+  rateBtn.setAttribute('aria-label', rateBtn.title);
+  rateLabel.hidden = !on;
+  rateLabel.textContent = '';
+  return on;
+}
+setRate(wristRate.enabled);
+rateBtn.onclick = () => setRate();
+interactions.onRate = setRate;
 window.__app.getPerformance = () => ({
   ...frameMetrics.snapshot(renderer.xr.getSession()?.frameRate),
   drawCalls: renderer.info.render.calls,
@@ -344,7 +363,8 @@ renderer.setAnimationLoop((timestamp) => {
   // rate-capped so dune-walking reads as gentle swell, not head bob; big
   // jumps (teleports) still snap at full lerp speed.
   camera.getWorldPosition(_headWorld);
-  const targetY = terrainHeight(_headWorld.x, _headWorld.z) + interactions.floorOffset;
+  world.launch.hold(player, _headWorld);
+  const targetY = world.launch.floorAt(_headWorld.x, _headWorld.z) + interactions.floorOffset;
   let dy = (targetY - player.position.y) * Math.min(1, dt * 12);
   if (Math.abs(targetY - player.position.y) < 2) {
     dy = clamp(dy, -2.2 * dt, 2.2 * dt);
@@ -360,13 +380,14 @@ renderer.setAnimationLoop((timestamp) => {
     if (floorCheck <= 0 && camera.position.y < 0.5) interactions.floorOffset = 1.6;
   }
 
+  world.launch.eyeAt.copy(_headWorld);
   world.update(dt, time);
   fireworks.update(dt, time);
   interactions.update(dt, time);
   if (demo) demoUpdate(dt, time);
   if (attract.active) title.update(dt);
   director.update();
-  stage.update();
+  stage.update(dt);
 
   // gl_PointSize is in framebuffer pixels — in XR that's the eye buffer,
   // not the mirror canvas
@@ -378,7 +399,10 @@ renderer.setAnimationLoop((timestamp) => {
       fbWidth = viewport.z;
       fbHeight = viewport.w;
     }
-    wristRate?.update(timestamp, interactions.hands);
+    wristRate.update(timestamp, interactions.hands, renderer.xr.getSession()?.frameRate || 72);
+  } else {
+    const rate = wristRate.sample(timestamp, 60);
+    if (rate) rateLabel.textContent = rate.rate + ' FPS';
   }
   pool.update(time, fbWidth, fbHeight);
   world.setViewport?.(fbWidth, fbHeight);

@@ -178,6 +178,7 @@ export function titleScene({ scene, player, camera, fireworks: fw, world }) {
     enter() {
       layout();
       world.detonator.wire.visible = false;
+      world.launch.root.visible = false;
       elapsed = 0;
       next = 0.6;
       step = 0;
@@ -187,6 +188,7 @@ export function titleScene({ scene, player, camera, fireworks: fw, world }) {
     leave() {
       kit.visible = false;
       world.detonator.wire.visible = true;
+      world.launch.root.visible = true;
       fw.clearSky();
       world.lanternLight.position.copy(home);
     },

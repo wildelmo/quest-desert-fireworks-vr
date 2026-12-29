@@ -14,9 +14,17 @@ function gridCoordinate(n) {
   return n * (0.61 + 0.39 * u * u);
 }
 
+// The launch pad stands on a level berm, so you can walk right up to it.
+export const PAD_X = 105, PAD_Z = -105, PAD_FLAT = 66;
+
 export function terrainHeight(x, z) {
+  const pad = Math.hypot(x - PAD_X, z - PAD_Z);
+  return dunes(x, z) * (pad < 104 ? smoothstep(PAD_FLAT, 104, pad) : 1);
+}
+
+function dunes(x, z) {
   // Long soft dune swells, slightly anisotropic (wind direction), plus fine ripple.
-  const dunes = fbm2(x * 0.006, z * 0.011, 4) * 9.0;
+  const rolling = fbm2(x * 0.006, z * 0.011, 4) * 9.0;
   const swell = valueNoise2(x * 0.0016 + 3.7, z * 0.0016 - 1.2) * 14.0;
   const ripple = valueNoise2(x * 0.35, z * 0.09) * 0.05;
 
@@ -27,7 +35,7 @@ export function terrainHeight(x, z) {
   const d = Math.hypot(x, z);
   const playa = Math.hypot((x - 4) / 80, (z + 45) / 42);
   const flat = smoothstep(9, 40, d) * smoothstep(1.16, 1.65, playa);
-  return (dunes + swell) * flat + ripple * (0.3 + 0.7 * flat);
+  return (rolling + swell) * flat + ripple * (0.3 + 0.7 * flat);
 }
 
 export function terrainNormal(x, z, out = new THREE.Vector3()) {

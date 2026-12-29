@@ -1317,3 +1317,79 @@ export function renderDesertIR(ctx) {
   }
   return toBuffer(ctx, [L, R], sr);
 }
+
+// ---------------------------------------------------------------------------
+// Heavy-lift engines, in two loops so distance can treat them separately. The
+// body is almost all below 120 Hz and surges slowly. A looping recording of a
+// real launch at this length would repeat audibly; noise doesn't.
+export function renderRocketRoar(ctx, seed = 1) {
+  const sr = ctx.sampleRate, N = Math.floor(9 * sr);
+  const rand = mulberry32(seed * 811 + 5);
+  const out = [0, 1].map(() => {
+    let ch = new Float32Array(N);
+    let a = 0, b = 0, c = 0, slow = 0, mid = 0;
+    const kA = lpCoef(46, sr), kB = lpCoef(130, sr), kC = lpCoef(520, sr), kS = lpCoef(1.6, sr);
+    for (let i = 0; i < N; i++) {
+      const x = rand() * 2 - 1;
+      a = kA * a + (1 - kA) * x;
+      b = kB * b + (1 - kB) * x;
+      c = kC * c + (1 - kC) * x;
+      mid = kB * mid + (1 - kB) * c;
+      slow = kS * slow + (1 - kS) * (rand() * 2 - 1);
+      const surge = 1 + clampSurge(slow * 34);
+      ch[i] = softClip((a * 11 + b * 4.2 + (c - mid) * 1.15) * surge, 1.5);
+    }
+    return makeSeamless(ch, sr, 0.8);
+  });
+  normalize(out, 0.9);
+  return toBuffer(ctx, out, sr);
+}
+const clampSurge = (x) => Math.max(-0.35, Math.min(0.45, x));
+
+// The tearing-canvas crackle of a big rocket comes from shock fronts in the
+// exhaust: sudden rises with slower falls, in uneven bursts.
+export function renderRocketCrackle(ctx, seed = 1) {
+  const sr = ctx.sampleRate, N = Math.floor(7 * sr);
+  const rand = mulberry32(seed * 397 + 11);
+  let ch = new Float32Array(N);
+  let burst = 0.5, aim = 0.5, hiss = 0;
+  const kH = lpCoef(1500, sr);
+  for (let i = 0; i < N; i++) {
+    if (i % 1800 === 0) aim = Math.pow(rand(), 1.8);
+    burst += (aim - burst) * 0.0011;
+    hiss = kH * hiss + (1 - kH) * (rand() * 2 - 1);
+    ch[i] += hiss * (0.1 + 0.3 * burst);
+    if (rand() < (30 + 250 * burst) / sr) {
+      const amp = Math.pow(rand(), 3.2) * (0.35 + burst);
+      const tau = (0.0009 + 0.0042 * rand()) * sr, L = Math.min(N - i, Math.floor(tau * 5));
+      for (let k = 0; k < L; k++) ch[i + k] += amp * (1 - 1.5 * k / tau) * Math.exp(-k / tau) * (0.72 + 0.28 * (rand() * 2 - 1));
+    }
+  }
+  ch = makeSeamless(ch, sr, 0.3);
+  for (let i = 0; i < ch.length; i++) ch[i] = softClip(ch[i], 1.7);
+  normalize([ch], 0.85);
+  return toBuffer(ctx, [ch], sr);
+}
+
+// A pad warning horn heard across open ground: three reedy blasts.
+export function renderKlaxon(ctx) {
+  const sr = ctx.sampleRate, N = Math.floor(1.7 * sr);
+  const ch = new Float32Array(N);
+  const rand = mulberry32(77);
+  let lp = 0;
+  const k = lpCoef(1500, sr);
+  for (let i = 0; i < N; i++) {
+    const t = i / sr, u = t % 0.55;
+    if (t > 1.62) break;
+    const env = Math.min(1, u / 0.03) * Math.min(1, Math.max(0, 0.42 - u) / 0.05);
+    let x = 0;
+    for (const f of [233, 294.5]) {
+      const p = (t * f * (1 - 0.05 * Math.exp(-u * 40))) % 1;
+      x += (p < 0.36 ? 1 : -0.56) * 0.5;
+    }
+    lp = k * lp + (1 - k) * (x + (rand() - 0.5) * 0.12);
+    ch[i] = softClip(lp * env, 1.6);
+  }
+  normalize([ch], 0.6);
+  return toBuffer(ctx, [ch], sr);
+}

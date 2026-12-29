@@ -18,7 +18,8 @@ export function createPlaya(scene, pool) {
   noise.needsUpdate = true;
   const { uTime, uLights, uTints } = pool.uniforms;
   const material = new THREE.ShaderMaterial({
-    uniforms: { uTime, uLights, uTints, uNoise: { value: noise } },
+    uniforms: { uTime, uLights, uTints, uNoise: { value: noise },
+      uEngine: { value: new THREE.Vector4() }, uEngineTint: { value: new THREE.Color() } },
     vertexShader: /* glsl */ `
       varying vec3 vPos;
       void main(){
@@ -31,6 +32,8 @@ export function createPlaya(scene, pool) {
       uniform vec4 uLights[8];
       uniform vec3 uTints[8];
       uniform float uTime;
+      uniform vec4 uEngine;
+      uniform vec3 uEngineTint;
 
       void main(){
         vec2 p = vPos.xz;
@@ -63,6 +66,13 @@ export function createPlaya(scene, pool) {
           float energy = min(1.25, uLights[i].w / (380. + dot(l,l) * 0.055));
           col += uTints[i] * energy * stripe * (0.16 + glint * 2.6);
         }
+        if (uEngine.w > 0.) {
+          vec3 dir = normalize(uEngine.xyz - vPos);
+          float az = length(normalize(dir.xz) - normalize(reflected.xz));
+          float dy = dir.y - reflected.y;
+          float glint = exp2(-dy*dy*3.) * pow(max(0., 0.61 + wave.y*2.4), 3.);
+          col += uEngineTint * min(uEngine.w, 2.) * (0.07 + 0.2 * exp2(-az*az*9.) + (0.25 + 1.5*glint) * exp2(-az*az*130.));
+        }
         col += vec3(0.15,0.1,0.08) * smoothstep(0.976,1.,shore) * b.x;
         gl_FragColor = vec4(col, 1.);
       }`,
@@ -72,4 +82,5 @@ export function createPlaya(scene, pool) {
   water.rotation.x = -Math.PI / 2;
   water.position.set(4, 0.055, -45);
   scene.add(water);
+  return material.uniforms;
 }
