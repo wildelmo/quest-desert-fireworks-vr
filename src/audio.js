@@ -13,7 +13,7 @@ import {
   renderWindLoop, renderThud, renderTick, renderDesertIR,
   renderFirecrackerLoop, renderCrackerPop, renderWaterfallLoop,
   renderRustle, renderCrunch,
-  renderKnock, renderSwing, renderWhistle, renderCreak, renderRocketRoar, renderRocketCrackle,
+  renderKnock, renderSwing, renderWhistle, renderCreak, renderRocketRoar, renderRocketCrackle, renderKlaxon,
 } from './synth.js';
 
 const SPEED_OF_SOUND = 340;
@@ -31,10 +31,9 @@ export const AUDIO_LIMITS = Object.freeze({
   hrtf: 2,
 });
 
-const LAUNCH_CLIPS = {
-  countdown: 'countdown.mp3', returning: 'booster-returning.mp3',
-  landing: 'landing-burn.mp3', caught: 'booster-caught.mp3',
-};
+// List a clip here once its file is in assets/launch/. Names the launch asks for:
+// countdown (starts at T-10.15), returning, landing, caught.
+const LAUNCH_CLIPS = {};
 
 const finitePosition = (p) => p && [p.x, p.y, p.z].every(Number.isFinite);
 
@@ -186,6 +185,7 @@ export class AudioEngine {
     variants('swing', 2, (s) => renderSwing(ctx, s));
     variants('whistle', 3, (s) => renderWhistle(ctx, s));
     variants('creak', 2, (s) => renderCreak(ctx, s));
+    variants('klaxon', 1, (s) => renderKlaxon(ctx, s));
     variants('roar', 1, (s) => renderRocketRoar(ctx, s));
     variants('rocketCrackle', 1, (s) => renderRocketCrackle(ctx, s));
     this.lib = lib;

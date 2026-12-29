@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { SkyPen } from './skywriting.js';
+import { SPOT_NAMES } from './launch-console.js';
 import { clamp } from './utils.js';
 import { terrainHeight } from './terrain.js';
 
@@ -183,8 +184,8 @@ function setupFlying(ix) {
   const flying = () => launch.pilot === 'screen';
   const apply = () => {
     if (!flying() || grip) return;
-    launch.steer.x = Number(keys.has('ArrowRight')) - Number(keys.has('ArrowLeft'));
-    launch.steer.z = Number(keys.has('ArrowDown')) - Number(keys.has('ArrowUp'));
+    launch.steerFrom(Number(keys.has('ArrowRight')) - Number(keys.has('ArrowLeft')),
+      Number(keys.has('ArrowDown')) - Number(keys.has('ArrowUp')), ix.player.rotation.y);
   };
   // Capture, so a drag that steers never also launches a firework.
   canvas.addEventListener('pointerdown', (e) => {
@@ -197,8 +198,7 @@ function setupFlying(ix) {
     if (grip?.id !== e.pointerId) return;
     e.stopImmediatePropagation();
     if (!flying()) return;
-    launch.steer.x = clamp((e.clientX - grip.x) / 90, -1, 1);
-    launch.steer.z = clamp((e.clientY - grip.y) / 90, -1, 1);
+    launch.steerFrom(clamp((e.clientX - grip.x) / 90, -1, 1), clamp((e.clientY - grip.y) / 90, -1, 1), ix.player.rotation.y);
   }, true);
   for (const name of ['pointerup', 'pointercancel']) canvas.addEventListener(name, (e) => {
     if (grip?.id !== e.pointerId) return;
@@ -241,7 +241,8 @@ export function setupStage(ix, director, enterCamp, exit) {
     pointer = null,
     messageUntil = 0,
     lastShowing = false,
-    lastFlying = false;
+    lastFlying = false,
+    lastSpot = null;
   const look = new THREE.Vector3(), from = new THREE.Vector3();
   let idleAt = 0;
   const wake = () => {
@@ -345,23 +346,45 @@ export function setupStage(ix, director, enterCamp, exit) {
   const { launch } = world;
   const rocket = document.querySelector('#launch-rocket');
   const stick = document.querySelector('#fly');
+  const view = document.querySelector('#view');
+  const leavePad = document.querySelector('#leave-pad');
+  // On a screen the first tap turns to the pad. Pick a view, then launch.
+  let atPad = false;
   rocket.onclick = () => {
-    if (launch.state === 'count') launch.abort();
-    else if (launch.start()) {
-      launch.console.throwLever();
-      message('Turning toward the pad');
-    }
+    if (!atPad) {
+      if (world.show.running) return;
+      setWriting(false);
+      director.resetLoop();
+      atPad = true;
+      goTo('bunker');
+    } else if (launch.state === 'count') launch.abort();
+    else if (launch.start()) launch.console.throwLever();
   };
+  const views = ['bunker', 'deck', 'camp', 'foot'];
+  view.onclick = () => goTo(views[(views.indexOf(launch.spot.id) + 1) % views.length]);
+  leavePad.onclick = () => {
+    launch.abort();
+    atPad = false;
+    launch.moveTo('camp');
+  };
+  function goTo(id) {
+    launch.moveTo(id);
+    lastSpot = null;
+  }
   stick.onclick = () => launch.takeStick(launch.pilot ? null : 'screen');
   setupFlying(ix);
   loop.onclick = () => director.toggleLoop();
   function layout() {
     const narrow = camera.aspect < 0.88;
     const showing = world.show.running || world.detonator.anim === 'down';
-    if (launch.busy) {
+    if (atPad) {
       camera.fov = narrow ? 88 : 72;
       camera.updateProjectionMatrix();
-      ix.player.position.set(3, 0, 1);
+      const { spot } = launch;
+      if (spot.id === 'camp') ix.player.position.set(3, 0, 1);
+      else ix.player.position.copy(spot.stand);
+      ix.player.rotation.set(0, spot.yaw, 0);
+      camera.rotation.set(0.5, 0, 0);
       return;
     }
     camera.fov = narrow ? 96 : showing ? 84 : 67;
@@ -393,15 +416,20 @@ export function setupStage(ix, director, enterCamp, exit) {
       pointer = null;
       director.resetLoop();
       document.body.classList.remove('watching');
+      atPad = lastFlying = false;
+      ui.classList.remove('launching');
+      launch.console.root.visible = true;
       ui.hidden = true;
       active = false;
       canvas.style.cursor = '';
     },
     update(dt = 0.016) {
       if (!active) return;
-      const flying = launch.busy;
-      if (flying !== lastFlying) {
+      ix.destination = null; // this mode places its own camera
+      const flying = atPad;
+      if (flying !== lastFlying || (atPad && launch.spot !== lastSpot)) {
         lastFlying = flying;
+        lastSpot = launch.spot;
         layout();
       }
       if (flying) {
@@ -413,16 +441,21 @@ export function setupStage(ix, director, enterCamp, exit) {
         const lift = Math.max(0.3, Math.atan2(d.y, Math.hypot(d.x, d.z)));
         camera.rotation.x += (Math.min(1.35, lift) - camera.rotation.x) * k;
       }
-      const showLabel = launch.state === 'count' ? 'Abort' : 'Launch';
+      const showLabel = !atPad ? 'Rocket' : launch.state === 'count' ? 'Abort' : launch.canSkip ? 'Next rocket' : 'Launch';
       if (rocket.textContent !== showLabel) rocket.textContent = showLabel;
-      rocket.hidden = flying && launch.state !== 'count' || world.show.running;
+      rocket.hidden = world.show.running || (atPad && !['ready', 'count'].includes(launch.state) && !launch.canSkip);
+      view.hidden = leavePad.hidden = !atPad;
+      launch.console.root.visible = !atPad; // these buttons stand in for it
+      const viewLabel = 'View: ' + SPOT_NAMES[launch.spot.id];
+      if (view.textContent !== viewLabel) view.textContent = viewLabel;
       toggle.hidden = flying;
       ui.classList.toggle('launching', flying);
       stick.hidden = !launch.canFly;
       const pilotLabel = launch.pilot ? 'Autopilot' : 'Fly it home';
       if (stick.textContent !== pilotLabel) stick.textContent = pilotLabel;
       if (flying) {
-        const [big, small] = launch.console.text();
+        const [big, words] = launch.console.text();
+        const small = words.replace('Push the red lever to launch', 'Pick a view, then launch').replace('Pick Bunker below', 'Change your view').replace('Lever: next', 'Ready for the next').replace('Grab the stick to fly it', 'Autopilot has it');
         hint.textContent = launch.pilot ? big + ' · Drag to steer into the arms' : big + ' · ' + small;
         hint.style.opacity = '1';
         messageUntil = ix.fireworks.time + 1;

@@ -173,6 +173,7 @@ function attractStart() {
   attract.active = true;
   audio.setActive(false);
   world.launch.abort();
+  world.launch.moveTo('camp');
   if (world.show.running) world.show.stop();
   if (world.detonator.anim === 'down') world.detonator.rearm();
   title ??= titleScene(interactions);
@@ -362,7 +363,8 @@ renderer.setAnimationLoop((timestamp) => {
   // rate-capped so dune-walking reads as gentle swell, not head bob; big
   // jumps (teleports) still snap at full lerp speed.
   camera.getWorldPosition(_headWorld);
-  const targetY = terrainHeight(_headWorld.x, _headWorld.z) + interactions.floorOffset;
+  world.launch.hold(player, _headWorld);
+  const targetY = world.launch.floorAt(_headWorld.x, _headWorld.z) + interactions.floorOffset;
   let dy = (targetY - player.position.y) * Math.min(1, dt * 12);
   if (Math.abs(targetY - player.position.y) < 2) {
     dy = clamp(dy, -2.2 * dt, 2.2 * dt);

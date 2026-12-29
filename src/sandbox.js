@@ -21,6 +21,8 @@ export function pointed(ix, caster) {
   flagHits.length = 0;
   caster.intersectObject(stand.board, false, flagHits);
   if (flagHits[0]?.distance < 7) return { exit: true, point: flagHits[0].point };
+  const place = ix.world.launch?.console.pick(caster);
+  if (place) return place;
   for (const item of ix.grabbables()) {
     if (item.holder) continue;
     const kind = item.type?.kind;

@@ -55,6 +55,9 @@ try {
       return !until;
     };
     step(1);
+    // the salute's shells use the game's own effects; have those ready
+    fw.burst(new THREE.Vector3(0, 60, -80), { pattern: 'peony', size: 0.7, palette: { a: 0xffffff, b: 0xffffff }, sound: null });
+    step(1);
     // look all the way around, so camp's own materials are ready too
     for (const pitch of [-0.7, 0, 0.8]) for (let a = 0; a < 6; a++) {
       player.rotation.set(0, a, 0);
@@ -92,6 +95,32 @@ try {
     L.failAt = 5;
     checks.explodes = step(22, () => L.state === 'lost');
     checks.recovers = step(40, () => L.state === 'ready');
+    // staying at its feet is survivable, once
+    ix.travel('foot');
+    step(0.2);
+    checks.atItsFeet = L.tooClose && L.console.root.position.distanceTo(player.position) < 1.2;
+    L.start();
+    L.failAt = null;
+    step(20, () => L.state === 'flight');
+    step(0.2);
+    checks.wakesAtCamp = L.spot.id === 'camp' && player.position.length() < 8;
+    L.abort();
+    // the deck is a real floor with railings
+    ix.travel('deck');
+    step(0.2);
+    const head = camera.getWorldPosition(new THREE.Vector3());
+    checks.deckFloor = L.floorAt(head.x, head.z) > 90 && player.position.y > 90;
+    player.position.x += 30;
+    player.updateMatrixWorld(true);
+    L.hold(player, camera.getWorldPosition(head));
+    player.updateMatrixWorld(true);
+    checks.railings = camera.getWorldPosition(head).distanceTo(L.spot.stand) < 12;
+    // pointing at the screen picks a place
+    const ray = new THREE.Raycaster(), face = L.console.screen;
+    ray.set(face.localToWorld(at.set(0.07, -0.16, 1)), new THREE.Vector3(0, 0, -1).transformDirection(face.matrixWorld));
+    checks.pointToTravel = L.console.pick(ray)?.travel === 'bunker';
+    ix.travel('camp');
+    step(0.2);
     // hand flying from the console
     L.start();
     L.failAt = null;
@@ -112,7 +141,7 @@ try {
   });
   console.log(JSON.stringify(out, null, 2));
   for (const [name, ok] of Object.entries(out.checks)) assert.equal(ok, true, name);
-  assert.ok(out.peak.calls <= 60 && out.peak.triangles < 110000, 'launch budget');
+  assert.ok(out.peak.calls <= 70 && out.peak.triangles < 110000, 'launch budget');
   assert.ok(out.peak.rumble > 0.6, 'felt through the controllers');
   assert.deepEqual(errors, []);
   console.log('PASS: launch, return, catch, failure and hand flying.');

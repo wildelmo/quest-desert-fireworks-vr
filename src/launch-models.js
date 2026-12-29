@@ -7,6 +7,8 @@ export const BOOSTER_H = 70;
 export const SHIP_BASE = 71.6;
 export const STACK_H = SHIP_BASE + 50;
 export const TOWER_X = 36;
+export const BUNKER = [-26, 52]; // pad-local x, z
+export const DECK = { x: 33, y: 96, z: 9.2, w: 4.5, d: 3 }; // half sizes
 export const FIN_Y = 63.6; // the arms carry the booster under its grid fins
 const R = 4.5;
 
@@ -241,13 +243,21 @@ export function towerModel(material) {
     const a = ((i + 0.5) * Math.PI) / 3;
     k.beam([Math.cos(a) * 9.4, 0, Math.sin(a) * 9.4], [Math.cos(a) * 9.4, 14.4, Math.sin(a) * 9.4], 2, pale);
   }
-  // tank farm and a berm that carries the pad above the dunes
+  // tank farm
   for (let i = 0; i < 3; i++)
     k.add(new THREE.CylinderGeometry(3.6, 3.6, 13, 12).translate(-39 - i * 9, 6.5, -20), [0.6, 0.62, 0.66]);
-  const sand = [0.27, 0.215, 0.17];
-  k.add(new THREE.CylinderGeometry(66, 108, 17, 22, 1, true).translate(0, -8.6, 0), sand);
-  k.add(new THREE.CircleGeometry(66, 22).rotateX(-Math.PI / 2).translate(0, -0.1, 0), sand);
-  k.add(new THREE.CircleGeometry(30, 20).rotateX(-Math.PI / 2).translate(0, 0.25, 0), [0.17, 0.17, 0.18]);
+  // the bunker: a blast wall open to the sky, so the rocket fills it
+  const [bx, bz] = BUNKER;
+  k.box(bx, 0.42, bz - 1.75, 5.4, 0.95, 0.6, pale);
+  for (const e of [-1, 1]) k.box(bx + e * 2.7, 0.85, bz - 0.4, 0.6, 1.8, 3.2, pale);
+  // the deck hangs off the tower's near face, level with the arms
+  k.box(DECK.x, DECK.y - 0.15, DECK.z, DECK.w * 2, 0.3, DECK.d * 2, [0.2, 0.22, 0.25]);
+  for (const e of [-1, 1]) {
+    k.beam([DECK.x + e * DECK.w, DECK.y, DECK.z - DECK.d], [DECK.x + e * DECK.w, DECK.y + 1.05, DECK.z - DECK.d], 0.09);
+    k.beam([DECK.x - DECK.w, DECK.y + 0.55 + e * 0.5, DECK.z + DECK.d], [DECK.x + DECK.w, DECK.y + 0.55 + e * 0.5, DECK.z + DECK.d], 0.07);
+  }
+  for (const y of [0.5, 1.05]) k.beam([DECK.x - DECK.w, DECK.y + y, DECK.z - DECK.d], [DECK.x - DECK.w, DECK.y + y, DECK.z + DECK.d], 0.07);
+  k.add(new THREE.CircleGeometry(30, 20).rotateX(-Math.PI / 2).translate(0, 0.12, 0), [0.17, 0.17, 0.18]);
   return k.build(material, 'Launch tower');
 }
 

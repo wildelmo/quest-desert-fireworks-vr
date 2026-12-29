@@ -2,18 +2,18 @@
 // About ninety seconds later the booster comes home and the tower catches it,
 // unless you take the stick.
 import * as THREE from 'three';
-import { terrainHeight } from './terrain.js';
+import { terrainHeight, PAD_X, PAD_Z } from './terrain.js';
 import { clamp, randRange, smoothstep } from './utils.js';
 import { WIND } from './wind.js';
 import { CELL } from './particles.js';
 import { siteUniforms, siteMaterial, boosterModel, shipModel, towerModel, armModel,
-  SHIP_BASE, STACK_H, TOWER_X, FIN_Y } from './launch-models.js';
+  SHIP_BASE, STACK_H, TOWER_X, FIN_Y, BUNKER, DECK } from './launch-models.js';
 import { CloudPool, flameMesh, engineGlow } from './launch-fx.js';
 import { stepAscent, startReturn, stepReturn, MOUNT_Y, CATCH_Y, COUNT_FROM, IGNITION,
   SEPARATION, RETURN_AT } from './launch-flight.js';
 import { Console } from './launch-console.js';
 
-export const PAD = new THREE.Vector3(105, 0, -105);
+export const PAD = new THREE.Vector3(PAD_X, 0, PAD_Z);
 const SITE_YAW = Math.atan2(-PAD.x, -PAD.z);
 const ARMS_UP = MOUNT_Y + 64;
 const SOUND = 340;
@@ -21,6 +21,16 @@ const v = new THREE.Vector3(), w = new THREE.Vector3(), eye = new THREE.Vector3(
 const Y = new THREE.Vector3(0, 1, 0);
 const orange = new THREE.Color(1, 0.4, 0.11);
 const rnd = Math.random;
+
+// Four places to watch from. The console travels with you. Pad-local, with
+// `at` the point to face; camp keeps its own fixed spot beside the stand.
+export const SPOTS = [
+  { id: 'camp', name: 'Camp', x: 0, z: 0 },
+  { id: 'foot', name: 'Rocket', x: -13, z: 24, at: [0, 0] },
+  { id: 'bunker', name: 'Bunker', x: BUNKER[0], z: BUNKER[1], at: [5, 0] },
+  { id: 'deck', name: 'Tower', x: DECK.x + 1.5, z: DECK.z + 0.9, y: DECK.y, at: [0, 0] },
+];
+const SCORCH = 44; // nobody watches ignition from closer than this
 
 export class LaunchSite {
   constructor(scene, fireworks, pool, audio) {
@@ -58,6 +68,15 @@ export class LaunchSite {
     this.pilot = null; // null | 'hand' | 'screen'
     this.failAt = null;
     this.cloudAcc = this.dustAcc = this.iceAcc = 0;
+    this.spot = SPOTS[0];
+    for (const s of SPOTS) {
+      if (!s.at) continue;
+      s.stand = this.world(s.x, s.y ?? 0, s.z, new THREE.Vector3());
+      this.world(s.at[0], 0, s.at[1]);
+      s.yaw = Math.atan2(s.stand.x - v.x, s.stand.z - v.z);
+    }
+    SPOTS[0].yaw = SITE_YAW;
+    SPOTS[0].stand = this.console.home.clone().add(w.set(0, 0, 0.8).applyAxisAngle(Y, SITE_YAW));
     this.eyeAt = new THREE.Vector3(0, 1.6, 0); // main.js keeps this at the player's head
     this.reset();
     this.warmUp();
@@ -69,6 +88,7 @@ export class LaunchSite {
     this.stopSound();
     this.state = 'ready';
     this.clock = 0;
+    this.hurry = false;
     this.flight = null;
     this.back = null;
     this.pilot = null;
@@ -89,11 +109,17 @@ export class LaunchSite {
   }
 
   get busy() { return this.state !== 'ready'; }
+  get canSkip() { return !this.hurry && ((this.state === 'caught' && this.clock > 6) || (this.state === 'lost' && this.clock > 4)); }
   get canFly() { return this.state === 'return' && !!this.back && !this.back.result; }
   get tMinus() { return this.state === 'count' ? this.clock : null; }
 
   // One big thing at a time: the finale and a launch each fill the budget.
   start() {
+    if (this.canSkip) {
+      if (this.state === 'lost') this.beginStacking();
+      else this.hurry = true;
+      return true;
+    }
     if (this.state !== 'ready' || this.blocked?.()) return false;
     this.state = 'count';
     this.clock = -COUNT_FROM;
@@ -101,8 +127,38 @@ export class LaunchSite {
     // The first flight always works. After that about one in seven doesn't.
     this.failAt = this.flights > 1 && rnd() < 0.14 ? randRange(4.5, 7.5) : null;
     this.said = new Set();
-    this.audio.playFlat('tick', { gain: 0.5, rate: 0.6 });
+    this.hornAt = -99;
+    this.audio.playFlat('klaxon', { gain: 0.32, priority: 15 });
     return true;
+  }
+
+  // Move the console. The player is moved by Interactions.travel.
+  moveTo(id) {
+    this.spot = SPOTS.find((s) => s.id === id) ?? SPOTS[0];
+    this.console.place(this.spot);
+  }
+
+  // The deck is the one floor that isn't terrain.
+  floorAt(x, z) {
+    return this.spot.id === 'deck' ? DECK.y : terrainHeight(x, z);
+  }
+  // Keep a walking (or leaning) player inside the railings.
+  hold(player, head) {
+    if (this.spot.id !== 'deck') return;
+    this.root.worldToLocal(v.copy(head));
+    const dx = clamp(v.x, DECK.x - DECK.w + 0.3, DECK.x + DECK.w - 0.3) - v.x;
+    const dz = clamp(v.z, DECK.z - DECK.d + 0.3, DECK.z + DECK.d - 0.3) - v.z;
+    if (dx || dz) player.position.add(w.set(dx, 0, dz).applyAxisAngle(Y, SITE_YAW));
+  }
+  get tooClose() {
+    return this.spot.id !== 'deck' && Math.hypot(this.eyeAt.x - PAD.x, this.eyeAt.z - PAD.z) < SCORCH;
+  }
+  // Push the stick away from you and the booster moves away from you,
+  // whichever side of the pad you're on.
+  steerFrom(x, z, yaw) {
+    v.set(x, 0, z).applyAxisAngle(Y, yaw - SITE_YAW);
+    this.steer.x = clamp(v.x, -1, 1);
+    this.steer.z = clamp(v.z, -1, 1);
   }
 
   // Leaving for the menu, or a second pull of the lever during the count.
@@ -200,6 +256,12 @@ export class LaunchSite {
       this.beeped = n;
       this.audio.play('tick', this.console.root.position, { gain: 0.4, rate: n ? 1.2 : 0.7 });
     }
+    if (this.tooClose && t > -9 && (this.hornAt ?? -99) < t - 1.9) {
+      this.hornAt = t;
+      this.audio.playFlat('klaxon', { gain: 0.55, priority: 15 });
+    }
+    // Still at its feet? White out, and wake up at camp under a little soot.
+    if (t > -0.35 && this.tooClose) this.onToasted?.();
     if (t >= IGNITION) {
       this.throttle = smoothstep(IGNITION, -0.6, t);
       this.groundCloud(dt, this.throttle);
@@ -359,6 +421,8 @@ export class LaunchSite {
       this.world(0, 90, 0);
       this.audio.play('thud', v, { gain: 5, rate: 0.42, refDistance: 90, delayBySound: true, send: 1, priority: 12 });
       this.audio.play('creak', v, { gain: 3, rate: 0.5, refDistance: 60, delayBySound: true, send: 1 });
+      this.offCenter = Math.hypot(b.x, b.z);
+      this.salute();
       this.say('caught');
     } else {
       this.world(b.x, Math.max(6, b.y), b.z);
@@ -367,7 +431,19 @@ export class LaunchSite {
     this.pilot = null;
   }
 
+  // The tower celebrates a catch.
+  salute() {
+    const colors = [[0xffc659, 0xfff1c9], [0x4fc3ff, 0xe6fbff], [0xff5d7a, 0xffd2b0]];
+    for (let i = 0; i < 6; i++) this.fw.schedule(2 + i * 0.55 + (i === 5 ? 0.5 : 0), () => {
+      if (this.state !== 'caught') return;
+      const [a, b] = colors[i % 3];
+      this.world(TOWER_X - 20 + randRange(-48, 48), randRange(172, 205), randRange(-30, 20));
+      this.fw.burst(v.clone(), { pattern: i === 5 ? 'chrys' : 'peony', size: i === 5 ? 1.05 : 0.7, palette: { a, b }, sound: i === 5 ? 'big' : 'med' });
+    });
+  }
+
   caughtPhase(dt) {
+    if (this.hurry) this.clock += dt * (this.clock < 9 ? 6 : 1.4);
     const t = this.clock, h = this.hang;
     // engines off; it swings once in the arms and settles
     const sway = Math.exp(-t * 0.55) * Math.cos(t * 1.5);
@@ -394,6 +470,7 @@ export class LaunchSite {
   beginStacking() {
     this.state = 'stacking';
     this.clock = 0;
+    this.hurry = false;
     this.pilot = null;
     this.booster.visible = this.ship.visible = true;
     this.boosterU.uSoot.value = 0;
@@ -516,13 +593,13 @@ export class LaunchSite {
     }
     const now = this.heard;
     if (now?.k > 0.01) {
-      this.roar ??= this.audio.play('roar', now, { loop: true, gain: 0.001, refDistance: 130, priority: 50, send: 0.5, lowpass: 900 });
-      this.crackling ??= this.audio.play('rocketCrackle', now, { loop: true, gain: 0.001, refDistance: 110, priority: 45, send: 0.35, lowpass: 9000 });
+      this.roar ??= this.audio.play('roar', now, { loop: true, gain: 0.001, refDistance: 75, priority: 50, send: 0.5, lowpass: 900 });
+      this.crackling ??= this.audio.play('rocketCrackle', now, { loop: true, gain: 0.001, refDistance: 65, priority: 45, send: 0.35, lowpass: 9000 });
       this.roar?.setPosition(now);
-      this.roar?.setGain(2.7 * now.k);
+      this.roar?.setGain(3.8 * now.k);
       this.roar?.setLowpass(clamp(1700 - now.d * 0.9, 190, 1500));
       this.crackling?.setPosition(now);
-      this.crackling?.setGain(2.1 * now.k * now.k);
+      this.crackling?.setGain(3.1 * now.k * now.k);
       this.crackling?.setLowpass(clamp(11000 - now.d * 13, 420, 10000));
     } else if (this.roar || this.crackling) {
       this.roar?.stop(1.4);
@@ -530,7 +607,7 @@ export class LaunchSite {
       this.roar = this.crackling = null;
     }
     // Felt through both controllers, in step with what is heard.
-    let feel = now ? now.k * Math.min(1, (190 / Math.max(now.d, 30)) ** 1.25) * (0.72 + 0.28 * Math.sin(time * 31) * Math.sin(time * 19)) : 0;
+    let feel = now ? now.k * Math.min(1, (100 / Math.max(now.d, 30)) ** 0.9) * (0.72 + 0.28 * Math.sin(time * 31) * Math.sin(time * 19)) : 0;
     if (this.shake && time >= this.shake.at) {
       const k = this.shake.amp * Math.exp(-(time - this.shake.at) * 3.2);
       feel = Math.max(feel, k);

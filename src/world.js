@@ -8,7 +8,7 @@
 import { LaunchSite } from './launch-site.js';
 import { CONSOLE } from './launch-console.js';
 import * as THREE from 'three';
-import { createTerrain, terrainHeight, terrainNormal } from './terrain.js';
+import { createTerrain, terrainHeight, terrainNormal, PAD_X, PAD_Z, PAD_FLAT } from './terrain.js';
 import { buildShore } from './shore.js';
 import { createPlaya } from './playa.js';
 import { createSky, createNightEnvMap, MOON_DIR } from './sky.js';
@@ -968,7 +968,8 @@ function buildRockField(scene, decals, obstacles) {
         if (Math.abs(x) < 342 && Math.abs(z) < 342 && Math.hypot((x-4)/78,(z+45)/41) > 1) break;
       }
       // hero boulders: 2.5-4 m landmarks in the near-mid field
-      const s = hero ? 1.25 + rand() * 0.75 : set.sMin + rand() * rand() * 1.6;
+      let s = hero ? 1.25 + rand() * 0.75 : set.sMin + rand() * rand() * 1.6;
+      if (onPad(x, z)) s = 0;
       e.set(rand() * 3, rand() * 3, rand() * 3);
       q.setFromEuler(e);
       m.compose(
@@ -1262,7 +1263,7 @@ function buildVegetation(scene) {
     for (let i = 0; i < sp.count; i++) {
       const [x, z] = spot();
       q.setFromAxisAngle(Y_AXIS, rand() * Math.PI * 2);
-      const w = randLerp(rand, sp.sx);
+      const w = randLerp(rand, sp.sx) * (onPad(x, z) ? 0 : 1);
       m.compose(
         p.set(x, terrainHeight(x, z) - 0.02, z),
         q,
@@ -1278,6 +1279,7 @@ const randLerp = (rand, [a, b]) => a + rand() * (b - a);
 
 // ---------------------------------------------------------------------------
 
+const onPad = (x, z) => Math.hypot(x - PAD_X, z - PAD_Z) < PAD_FLAT + 8;
 const ENGINE_LIGHT = new THREE.Color(1, 0.52, 0.22);
 
 export function createWorld(scene, fireworks, pool, audio) {
@@ -1373,7 +1375,7 @@ export function createWorld(scene, fireworks, pool, audio) {
   sky.engine.uEngine.value = lake.uEngine.value = launch.shared.uFire.value;
   sky.engine.uEngineTint.value = lake.uEngineTint.value = launch.fire.color;
   launch.shared.uFog.value.copy(sky.fogColor);
-  landingObstacles.push({ x: CONSOLE.x, z: CONSOLE.z, radius: 0.5 });
+  landingObstacles.push({ x: CONSOLE.x, z: CONSOLE.z, radius: 0.5 }, { x: PAD_X, z: PAD_Z, radius: 13 });
   decals.addStatic(CONSOLE.x, CONSOLE.z, 0.36, 0.3, 0.6);
   const moonLight = moon.position.clone().normalize();
   const _sun = new THREE.Vector3();

@@ -323,6 +323,19 @@ b {
 .launching :is(#choices, #draw, #loop, #camp) {
   display: none;
 }
+.launching #dock {
+  background: #090c1dcc;
+  backdrop-filter: blur(12px);
+  border: 1px solid #fff3;
+  border-radius: 20px;
+  padding: 12px 22px 8px;
+  width: max-content;
+  max-width: 94vw;
+}
+.launching #hint {
+  margin-bottom: 4px;
+  font-variant-numeric: tabular-nums;
+}
 #fly {
   color: var(--gold);
 }

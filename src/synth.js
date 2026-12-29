@@ -1370,3 +1370,26 @@ export function renderRocketCrackle(ctx, seed = 1) {
   normalize([ch], 0.85);
   return toBuffer(ctx, [ch], sr);
 }
+
+// A pad warning horn heard across open ground: three reedy blasts.
+export function renderKlaxon(ctx) {
+  const sr = ctx.sampleRate, N = Math.floor(1.7 * sr);
+  const ch = new Float32Array(N);
+  const rand = mulberry32(77);
+  let lp = 0;
+  const k = lpCoef(1500, sr);
+  for (let i = 0; i < N; i++) {
+    const t = i / sr, u = t % 0.55;
+    if (t > 1.62) break;
+    const env = Math.min(1, u / 0.03) * Math.min(1, Math.max(0, 0.42 - u) / 0.05);
+    let x = 0;
+    for (const f of [233, 294.5]) {
+      const p = (t * f * (1 - 0.05 * Math.exp(-u * 40))) % 1;
+      x += (p < 0.36 ? 1 : -0.56) * 0.5;
+    }
+    lp = k * lp + (1 - k) * (x + (rand() - 0.5) * 0.12);
+    ch[i] = softClip(lp * env, 1.6);
+  }
+  normalize([ch], 0.6);
+  return toBuffer(ctx, [ch], sr);
+}

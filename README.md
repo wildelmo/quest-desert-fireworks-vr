@@ -36,8 +36,19 @@ The display includes bright flashes and loud reports. Start with a low headphone
 
 ## The big launch
 
-Across the lake, a chrome rocket stands 120 meters tall beside its tower. Push the
-red lever on the launch console, or choose **Launch** in Free play.
+![The rocket lifting off, seen from the bunker](docs/launch.jpg)
+
+Across the lake, a chrome rocket stands 120 meters tall beside its tower. Point at the
+launch console's screen to pick where you watch from. The console travels with you.
+
+- **Rocket** puts you at its feet, looking straight up. Visit, but don't stay.
+- **Bunker** is an open blast wall near the pad. The cloud rolls right over you.
+- **Tower** is a deck 96 meters up. The rocket climbs past the railing and the
+  booster comes home to arms just below you.
+- **Camp** has the wide view across the water.
+
+Push the red lever to launch. On a screen, choose **Rocket** in Free play, pick a view,
+then **Launch**.
 
 - The engines light the desert before you hear them. Sound travels at its real speed,
   so the roar arrives late and keeps rolling after the rocket has gone. Both
@@ -47,7 +58,9 @@ red lever on the launch console, or choose **Launch** in Free play.
 - **Fly it home** yourself: hold the flight stick on the console and lean it, or drag
   on a screen, or use the arrow keys. The engines manage the descent and you steer.
   Let go at any time and the autopilot finishes the job. It is possible to miss.
-- Now and then a launch fails, loudly. The next rocket rises out of the pad.
+- A catch sets off a salute over the tower. A miss does not end quietly, and now and
+  then a launch fails too. Push the lever again for a fresh rocket.
+- If you are still at its feet at zero, everything goes white and you wake up at camp.
 
 The show and a launch take turns, so the headset only ever draws one of them.
 

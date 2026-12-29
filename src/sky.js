@@ -67,7 +67,11 @@ function createSkyDome(pool) {
         col = mix(horizonColor, col, smoothstep(0.0, 0.22, h));
         // dusty warm glow hugging the horizon
         float glow = pow(clamp(1.0 - h * 6.0, 0.0, 1.0), 2.5);
-        col += glowColor * glow * 0.5;
+        // From the top of the tower you can see past the last dune. Below the
+        // horizon the haze settles into the color of the far desert.
+        float below = smoothstep(0.0, -0.05, vDir.y);
+        col += glowColor * glow * 0.5 * (1.0 - below);
+        col *= 1.0 - 0.55 * below;
         float md = max(dot(normalize(vDir), uMoonDir), 0.0);
         col += vec3(0.021, 0.026, 0.043) * (pow(md, 66.0) + 0.06 * pow(md, 9.0));
         // Only illuminate the atmosphere around the actual bursts.
