@@ -43,8 +43,9 @@ launch console's screen to pick where you watch from. The console travels with y
 
 - **Rocket** puts you at its feet, looking straight up. Visit, but don't stay.
 - **Bunker** is an open blast wall near the pad. The cloud rolls right over you.
-- **Tower** is a deck 96 meters up. The rocket climbs past the railing and the
-  booster comes home to arms just below you.
+- **Tower** puts you on an open lift beside the rocket. It climbs slowly to the nose,
+  128 meters up, past crews waving from the tower. Choose Tower again to go straight
+  up. After liftoff it comes down to the arms, ready for the catch.
 - **Camp** has the wide view across the water.
 
 Push the red lever to launch. On a screen, choose **Rocket** in Free play, pick a view,

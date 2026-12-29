@@ -11,9 +11,9 @@ export const IGNITION = -3;
 export const SEPARATION = 33;
 export const RETURN_AT = 47; // seconds after liftoff the booster comes back into view
 
-// Slow off the mount, then building as the tanks empty.
+// Five thousand tonnes barely moves at first. Slow off the mount, then building as the tanks empty.
 export function stepAscent(s, dt) {
-  const a = 2.4 + Math.min(7.6, s.t * 0.42);
+  const a = 1.2 + Math.min(8.8, s.t * 0.55);
   s.v += a * dt;
   s.pitch = clamp((s.t - 9) / 60, 0, 0.4);
   s.y += s.v * Math.cos(s.pitch) * dt;
