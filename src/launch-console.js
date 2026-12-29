@@ -30,16 +30,26 @@ class Handle {
     this.console = console;
     this.kind = kind;
     this.grabbed = false;
+    this.offset = new THREE.Vector3();
     this.root = new THREE.Group();
     this.tip = new THREE.Object3D();
     this.root.add(this.tip);
   }
   get armed() { return this.kind === 'lever' ? this.console.site.state === 'ready' || this.console.site.canSkip : this.console.site.canFly; }
+  get cue() {
+    const { site } = this.console;
+    if (this.kind === 'stick') return site.canFly ? 'Grab to land it' : 'For landing';
+    return this.armed ? 'Grab and push' : 'Launching';
+  }
   get label() { return this.console.label(this.kind); }
   barWorldPos(out) { return this.tip.getWorldPosition(out); }
-  beginGrab() {
+  // hand: where it closed, in the world. The handle follows its movement from
+  // there, so pointing and pulling from a step away works like reaching out.
+  beginGrab(hand = null) {
     if (this.grabbed) return false;
     if (this.kind === 'stick' && !this.console.site.takeStick('hand')) return false;
+    this.offset.set(0, 0, 0);
+    if (hand) this.barWorldPos(this.offset).sub(hand);
     this.grabbed = true;
     return true;
   }
@@ -51,13 +61,17 @@ class Handle {
   autoPlunge() {
     const { site } = this.console;
     if (this.kind === 'lever') { if (site.start()) this.console.throwLever(); }
-    else site.takeStick(site.pilot ? null : 'screen');
+    else if (!site.takeStick(site.pilot ? null : 'screen')) this.refuse();
+  }
+  refuse() {
+    this.console.note = this.kind === 'stick' ? 'Not yet. It wakes when the booster returns' : 'Launch in progress';
+    this.console.noteUntil = performance.now() + 3500;
   }
   dragTo(hand, source) {
     if (!this.grabbed) return;
     const { console: c } = this;
     c.root.updateMatrixWorld();
-    c.root.worldToLocal(local.copy(hand)).sub(this.root.position);
+    c.root.worldToLocal(local.copy(hand).add(this.offset)).sub(this.root.position);
     if (this.kind === 'lever') {
       const before = c.lever;
       c.lever = clamp(Math.atan2(-local.z, Math.max(0.04, local.y)) / 0.62, -1, 1);
@@ -109,18 +123,18 @@ export class Console {
 
     const bar = (r, h, y, n = 8) => new THREE.CylinderGeometry(r, r, h, n).translate(0, y, 0);
     this.leverHandle = new Handle(this, 'lever');
-    this.leverHandle.root.position.set(-0.2, 0.9, 0.04);
+    this.leverHandle.root.position.set(-0.24, 0.9, 0.06);
     this.leverHandle.tip.position.y = 0.22;
     this.leverHandle.root.add(new THREE.Mesh(painted([
       [bar(0.012, 0.22, 0.11), 0x9aa3b0],
       [new THREE.CylinderGeometry(0.026, 0.026, 0.14, 10).rotateZ(Math.PI / 2).translate(0, 0.22, 0), 0xe0321f],
     ]), paint));
     this.stick = new Handle(this, 'stick');
-    this.stick.root.position.set(0.2, 0.9, 0.04);
+    this.stick.root.position.set(0.24, 0.9, 0.08);
     this.stick.tip.position.y = 0.15;
     this.stick.root.add(new THREE.Mesh(painted([
       [bar(0.011, 0.12, 0.05), 0x9aa3b0],
-      [new THREE.CylinderGeometry(0.024, 0.02, 0.11, 10).translate(0, 0.14, 0), 0x14171d],
+      [new THREE.CylinderGeometry(0.028, 0.023, 0.12, 10).translate(0, 0.14, 0), 0x2f8fb0],
       [new THREE.SphereGeometry(0.014, 8, 5).translate(0, 0.2, 0.004), 0x4be0ff],
     ]), paint));
     root.add(this.leverHandle.root, this.stick.root);
@@ -139,13 +153,32 @@ export class Console {
     this.key = null;
   }
 
-  // Pointing at the screen's lower row picks a place to watch from. Pointing
-  // at the lever works too, for anyone who'd rather not reach.
+  // The handle a hand is at, if any. Generous, because it beats the screen.
+  near(hand, reach = 0.24) {
+    let best = null;
+    for (const h of this.handles) {
+      const d = h.barWorldPos(spot).distanceTo(hand);
+      if (d < reach && !h.grabbed) { best = h; reach = d; }
+    }
+    return best;
+  }
+
+  // Pointing at a handle takes it from where you stand. Pointing at the
+  // screen's top row, well away from both, picks a place to watch from.
   pick(caster) {
+    let aimed = null, tight = 1;
+    for (const h of this.handles) {
+      if (h.grabbed) return null; // busy hands can't travel by accident
+      h.barWorldPos(spot);
+      const distance = spot.distanceTo(caster.ray.origin);
+      const off = caster.ray.distanceToPoint(spot) / (0.075 + 0.025 * distance);
+      if (distance < 5 && off < tight) { tight = off; aimed = { handle: h, det: h, point: spot.clone(), distance }; }
+    }
+    if (aimed) return aimed;
     hits.length = 0;
     caster.intersectObject(this.screen, false, hits);
     const hit = hits[0];
-    if (hit && hit.distance < 6 && hit.uv.y < ROW) {
+    if (hit && hit.distance < 6 && hit.uv.y > 1 - ROW) {
       const i = Math.min(3, Math.floor(hit.uv.x * 4));
       this.hover = i;
       this.hoverAt = performance.now();
@@ -168,7 +201,7 @@ export class Console {
     const t = Math.max(0, site.clock);
     const plus = (s) => 'T+' + Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
     if (state === 'ready') return site.blocked?.() ? ['HOLD', 'Show in progress', '#ffcf7a'] : ['GO', 'Push the red lever to launch', '#8dffb0'];
-    if (state === 'count' && site.tooClose && site.clock > -9) return ['T-' + Math.ceil(-site.clock), 'GET CLEAR! Pick Bunker below', '#ff6a50'];
+    if (state === 'count' && site.tooClose && site.clock > -9) return ['T-' + Math.ceil(-site.clock), 'GET CLEAR! Pick Bunker above', '#ff6a50'];
     if (state === 'count') return ['T-' + Math.ceil(-site.clock), site.clock < -9 ? 'Fueling complete' : site.clock < -3 ? 'All systems go' : 'Main engine start', '#ffd584'];
     if (state === 'flight') return [plus(site.flight.t), Math.round((site.flight.y - 18) / 10) * 10 + ' m', '#ffffff'];
     if (state === 'coast') return [plus(33 + t), 'Booster turning for home', '#ffffff'];
@@ -187,7 +220,11 @@ export class Console {
     this.leverHandle.root.rotation.x = -0.62 * this.lever;
     this.stick.root.rotation.set(this.tilt.y * 0.4, 0, -this.tilt.x * 0.4);
     if (performance.now() - (this.hoverAt ?? 0) > 120) this.hover = -1;
-    const lines = this.text(), key = lines.join() + this.hover + this.site.spot?.id;
+    const lines = this.text(), { site } = this;
+    if (performance.now() < (this.noteUntil ?? 0)) lines[1] = this.note;
+    const fly = site.canFly ? (site.pilot || (performance.now() / 350) & 1 ? 2 : 1) : 0;
+    const ready = this.leverHandle.armed && !site.blocked?.();
+    const key = lines.join() + this.hover + site.spot?.id + fly + ready;
     if (key === this.key) return;
     this.key = key;
     const { ctx: g } = this;
@@ -196,19 +233,25 @@ export class Console {
     g.textAlign = 'center';
     g.fillStyle = lines[2];
     g.font = '900 ' + (lines[0].length > 6 ? 96 : 132) + 'px sans-serif';
-    g.fillText(lines[0], 256, 145, 490);
+    g.fillText(lines[0], 256, 232, 490);
     g.fillStyle = '#c4d2e6';
     g.font = '600 36px sans-serif';
-    g.fillText(lines[1], 256, 215, 490);
+    g.fillText(lines[1], 256, 290, 490);
+    // what each handle is for, right above it
+    g.font = '700 27px sans-serif';
+    g.fillStyle = ready ? '#ff7a62' : '#5c4a4c';
+    g.fillText('\u25bc LAUNCH', 96, 349);
+    g.fillStyle = ['#4d6475', '#2f8fb0', '#7fe9ff'][fly];
+    g.fillText(site.canFly ? (site.pilot ? '\u25bc FLYING' : '\u25bc GRAB TO LAND') : '\u25bc FOR LANDING', 388, 349, 236);
     SPOTS_ORDER.forEach((id, i) => {
       const here = this.site.spot?.id === id;
       g.fillStyle = here ? '#ffba4a' : this.hover === i ? '#37587c' : '#182839';
       g.beginPath();
-      g.roundRect(i * 128 + 6, 262, 116, 96, 16);
+      g.roundRect(i * 128 + 6, 8, 116, 96, 16);
       g.fill();
       g.fillStyle = here ? '#140f13' : '#ffffff';
       g.font = '700 31px sans-serif';
-      g.fillText(SPOT_NAMES[id], i * 128 + 64, 321, 106);
+      g.fillText(SPOT_NAMES[id], i * 128 + 64, 67, 106);
     });
     this.map.needsUpdate = true;
   }

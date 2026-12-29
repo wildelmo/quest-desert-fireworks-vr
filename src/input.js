@@ -778,6 +778,19 @@ export class XRHand {
       this.ix.onExit?.();
       return;
     }
+    const reach = this._consoleHandle(gripPos, target);
+    if (reach) {
+      if (reach.beginGrab(gripPos)) {
+        this.plunger = reach;
+        this.triggerHeld = fromTrigger;
+        this.pulse(0.4, 50, 2);
+      } else {
+        reach.refuse();
+        this.pulse(0.25, 40, 2);
+        this.pulse(0.25, 40, 2, 110);
+      }
+      return;
+    }
     if (fromTrigger && target?.travel) {
       this.pulse(0.4, 60, 2);
       this.ix.travel(target.travel);
@@ -846,6 +859,15 @@ export class XRHand {
     }
   }
 
+  // A hand at the lever or stick always means the lever or stick, whatever
+  // the pointer happens to cross behind it. Only a firework in reach wins.
+  _consoleHandle(gripPos, target) {
+    const near = this.ix.world.launch?.console.near(gripPos);
+    if (!near) return target?.handle ?? null;
+    const d = near.barWorldPos(_v2).distanceTo(gripPos);
+    return this.ix.grabbables().some((item) => !item.holder && grabDistance(item, gripPos) < Math.min(d, GRAB_RADIUS)) ? null : near;
+  }
+
   _aimLaunch(repeat) {
     const dir = this.pointer.getWorldDirection(_v2).negate();
     if (dir.y < -0.05 || !this.pointer.visible) return false;
@@ -894,6 +916,7 @@ export class XRHand {
     const cue = teleport ? (!teleport.valid ? 'Choose another spot' : teleport.pinned ? 'Point to face' : 'Twist to turn') :
       this.pen.active ? 'Skywriting' :
       this.held?.orb ? (this.overCup ? 'Release to launch' : this.held.design.name + ' · Drop') :
+      this._overHandle ? this._overHandle.cue :
       this._overSpot ? SPOT_NAMES[this._overSpot] : this._overExit ? 'EXIT' : placeable(this.held) ? this.held.design.name : focus ? actionFor(focus) : null;
     if (this._displayIndex !== director.index || this._displayMode !== director.mode || this._lastCue !== cue || this._row !== row) {
       this._row = row;
@@ -1068,7 +1091,7 @@ export class XRHand {
     this.overCup = over;
     this.landing=aiming && placeable(this.held) ? sand(this.ix,this.aim.ray) : null;
     this._overExit=false;
-    this._overSpot=null;
+    this._overSpot=this._overHandle=null;
     if (this.ix.teleportBusy || this.pen.active || this.held || this.plunger) {
       if (this.halo) this.halo.visible = false;
       this._hoverItem = null;
@@ -1085,8 +1108,9 @@ export class XRHand {
     }
     const target=aiming ? pointed(this.ix,this.aim) : null;
     this._overExit=!!target?.exit;
-    this._overSpot=target?.travel ?? null;
-    if (this._overSpot) best = null;
+    this._overHandle=this._consoleHandle(this.grip.getWorldPosition(_v1), target);
+    this._overSpot=this._overHandle ? null : target?.travel ?? null;
+    if (this._overSpot || this._overHandle) best = null;
     if (!best && target?.item) {
       best=target.item;
       bestD=0.04;
@@ -1101,8 +1125,9 @@ export class XRHand {
       }
       this._hoverItem = best;
     }
-    if (best || this._overExit || this._overSpot) {
+    if (best || this._overExit || this._overSpot || this._overHandle) {
       if (this._overExit || this._overSpot) this._hoverPt.copy(target.point);
+      if (this._overHandle) this._overHandle.barWorldPos(this._hoverPt);
       this._ensureHalo();
       const k = 1 - bestD / HOVER_RADIUS;
       this.halo.visible = true;

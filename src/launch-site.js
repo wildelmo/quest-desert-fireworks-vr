@@ -129,7 +129,6 @@ export class LaunchSite {
     this.said = new Set();
     this.voice = null;
     this.hornAt = -99;
-    this.audio.playFlat('klaxon', { gain: 0.32, priority: 15 });
     return true;
   }
 
@@ -260,15 +259,9 @@ export class LaunchSite {
     }
     // The radio turns itself up as the engines light, or "liftoff" is lost
     if (t > -3) this.voice?.setGain?.(1 + 1.3 * smoothstep(-3, -0.5, t));
-    // Second beeps on the console if the voice couldn't load
-    const n = Math.ceil(-t);
-    if (n !== this.beeped && n <= 10 && !this.voice) {
-      this.beeped = n;
-      this.audio.play('tick', this.console.root.position, { gain: 0.4, rate: n ? 1.2 : 0.7 });
-    }
-    if (this.tooClose && t > -9 && (this.hornAt ?? -99) < t - 1.9) {
+    if (this.tooClose && t > -9 && (this.hornAt ?? -99) < t - 3.2) {
       this.hornAt = t;
-      this.audio.playFlat('klaxon', { gain: 0.55, priority: 15 });
+      this.audio.playFlat('klaxon', { gain: 0.3, priority: 15 });
     }
     // Still at its feet? White out, and wake up at camp under a little soot.
     if (t > -0.35 && this.tooClose) this.onToasted?.();
