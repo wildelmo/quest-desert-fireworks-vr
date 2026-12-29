@@ -163,6 +163,17 @@ try {
     checks.stickReleased = !r.plunger && launch.pilot === null && launch.spot.id === 'camp';
     launch.abort();
     await moveGrip(origin);
+    // the abort button: one press lifts the guard, the next blows it up
+    launch.start();
+    launch.state = 'flight';
+    launch.flight = { t: 5, v: 60, y: 200, z: 0, pitch: 0 };
+    await lookAt(tip(desk.abort));
+    checks.abortCue = r._overHandle === desk.abort && !r._overSpot;
+    await select();
+    checks.abortGuard = launch.guardUp && launch.state === 'flight' && !r.plunger;
+    await select();
+    checks.abortBlows = launch.state === 'lost' && launch.spot.id === 'camp' && !r.plunger;
+    launch.abort();
     await lookAt(tip(desk.leverHandle));
     await remote('set_select_value', { device: right, value: 1 });
     await step();

@@ -79,7 +79,6 @@ try {
     checks.leverStarts = L.state === 'count';
     director.toggleShow();
     checks.showWaits = !world.show.running && world.detonator.anim !== 'down';
-    L.failAt = null;
     checks.stickAsleep = !L.console.stick.beginGrab();
     let darkness = null, sound = null;
     checks.returns = step(75, () => {
@@ -94,17 +93,25 @@ try {
     checks.lightCountSteady = steady;
     checks.noRecompileOfLitScene = programs() === idle;
     checks.quietAfter = L.fire.power === 0 && L.rumble === 0 && !L.roar && !L.crackling;
-    // a failure clears up after itself
+    // it only blows up when told to, twice, and clears up after itself
+    checks.noAbortOnPad = !L.console.abort.beginGrab();
     L.start();
-    L.failAt = 5;
-    checks.explodes = step(22, () => L.state === 'lost');
+    step(20, () => L.state === 'flight');
+    step(6);
+    L.console.abort.autoPlunge();
+    checks.guardFirst = L.guardUp && L.state === 'flight';
+    step(4.5);
+    checks.guardCloses = !L.guardUp && L.state === 'flight';
+    L.console.abort.autoPlunge();
+    step(0.3);
+    L.console.abort.autoPlunge();
+    checks.explodes = L.state === 'lost';
     checks.recovers = step(40, () => L.state === 'ready');
     // staying at its feet is survivable, once
     ix.travel('foot');
     step(0.2);
     checks.atItsFeet = L.tooClose && L.console.root.position.distanceTo(player.position) < 1.2;
     L.start();
-    L.failAt = null;
     step(20, () => L.state === 'flight');
     step(0.2);
     checks.wakesAtCamp = L.spot.id === 'camp' && player.position.length() < 8;
@@ -152,7 +159,6 @@ try {
     step(0.2);
     // hand flying from the console
     L.start();
-    L.failAt = null;
     step(75, () => L.state === 'return', false);
     const stick = L.console.stick;
     checks.stickWakes = stick.beginGrab() && L.pilot === 'hand';

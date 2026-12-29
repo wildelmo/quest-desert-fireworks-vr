@@ -10,7 +10,7 @@ All files are mono MP3. Times are seconds from the start of the decoded file.
 | `landing-burn.mp3` | 1.34 s | 96 kbps | "Landing burn." | AI voice, made for this game |
 | `booster-caught.mp3` | 3.40 s | 96 kbps | "Booster is in the arms. Welcome back." | AI voice, made for this game |
 | `launch-rumble.mp3` | 40.00 s | 128 kbps | Real rocket launch heard at Cape Canaveral | felix.blume, CC0 1.0 |
-| `countdown-nasa.mp3` | 20.09 s | 128 kbps | Real STS-135 launch commentary, T minus 10 through liftoff | NASA |
+| `countdown-nasa.mp3` | 14.2 s | 128 kbps | Real STS-135 launch commentary, T minus 10 through liftoff | NASA |
 
 ## Count times
 
@@ -39,7 +39,9 @@ use it, start `t-minus.mp3` 0.99 s before `countdown.mp3` (T-11.14 s).
 times, read from the waveform and a transcript (about 0.1 s either way, less
 certain where engine noise covers the voice): T minus 0.6, ten 1.2, nine 1.9,
 eight 2.7, seven 3.7, six 4.6, five 5.1, "all three engines up and burning" 6.1,
-two 9.9, one 10.7, zero 11.6, liftoff 12.5. The commentary then runs to the end.
+two 9.9, one 10.7, zero 11.6, liftoff 12.3 to 13.2. Edited for the game: the line at 6.1 about
+the shuttle's three engines is replaced with the recording's own background hiss, because
+this rocket has 33, and the clip fades out after "liftoff".
 
 ## Sources and credits
 

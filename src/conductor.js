@@ -358,6 +358,7 @@ export function setupStage(ix, director, enterCamp, exit) {
       atPad = true;
       goTo('bunker');
     } else if (launch.state === 'count') launch.abort();
+    else if (launch.canAbort) launch.console.pushAbort();
     else if (launch.start()) launch.console.throwLever();
   };
   const views = ['bunker', 'deck', 'camp', 'foot'];
@@ -441,9 +442,9 @@ export function setupStage(ix, director, enterCamp, exit) {
         const lift = Math.max(0.3, Math.atan2(d.y, Math.hypot(d.x, d.z)));
         camera.rotation.x += (Math.min(1.35, lift) - camera.rotation.x) * k;
       }
-      const showLabel = !atPad ? 'Rocket' : launch.state === 'count' ? 'Abort' : launch.canSkip ? 'Next rocket' : 'Launch';
+      const showLabel = !atPad ? 'Rocket' : launch.state === 'count' ? 'Abort' : launch.canAbort ? (launch.guardUp ? 'Sure? Blow it up' : 'Abort') : launch.canSkip ? 'Next rocket' : 'Launch';
       if (rocket.textContent !== showLabel) rocket.textContent = showLabel;
-      rocket.hidden = world.show.running || (atPad && !['ready', 'count'].includes(launch.state) && !launch.canSkip);
+      rocket.hidden = world.show.running || (atPad && !['ready', 'count'].includes(launch.state) && !launch.canSkip && !launch.canAbort);
       view.hidden = leavePad.hidden = !atPad;
       launch.console.root.visible = !atPad; // these buttons stand in for it
       const viewLabel = 'View: ' + SPOT_NAMES[launch.spot.id];

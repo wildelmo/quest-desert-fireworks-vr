@@ -60,8 +60,10 @@ then **Launch**.
 - **Fly it home** yourself: hold the flight stick on the console and lean it, or drag
   on a screen, or use the arrow keys. The engines manage the descent and you steer.
   Let go at any time and the autopilot finishes the job. It is possible to miss.
-- A catch sets off a salute over the tower. A miss does not end quietly, and now and
-  then a launch fails too. Push the lever again for a fresh rocket.
+- A catch sets off a salute over the tower. Miss it by hand and it does not end quietly.
+- The launch itself never fails, unless you want it to. For 30 seconds after liftoff,
+  lift the guard on the **Abort** button and press again to blow it up. Then push the
+  lever for a fresh rocket.
 - If you are still at its feet at zero, everything goes white and you wake up at camp.
 
 The show and a launch take turns, so the headset only ever draws one of them.
