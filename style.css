@@ -324,17 +324,98 @@ b {
   display: none;
 }
 .launching #dock {
-  background: #090c1dcc;
+  background: #07191ded;
   backdrop-filter: blur(12px);
-  border: 1px solid #fff3;
-  border-radius: 20px;
-  padding: 12px 22px 8px;
+  border: 1px solid #c08752;
+  border-radius: 17px;
+  padding: 10px 12px;
+  bottom: 2%;
+  color: #ffe9c2;
   width: max-content;
   max-width: 94vw;
 }
 .launching #hint {
   margin-bottom: 4px;
   font-variant-numeric: tabular-nums;
+}
+.launching .links,
+#view, #payloads {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+}
+.launching .links {
+  flex-wrap: wrap;
+}
+.launching .links button, #payloads button {
+  padding: 8px clamp(6px, 1vw, 15px);
+  border-radius: 7px;
+  color: #ffe9c2;
+  font-size: 14px;
+  font-weight: bold;
+}
+.launching #launch-rocket {
+  background: #ae3020;
+  color: white;
+}
+#view button[aria-pressed=true], #payloads button[aria-pressed=true] {
+  background: #71f6e7;
+  color: #072831;
+}
+#payloads button::before {
+  content: '♥';
+  color: #ff5155;
+}
+#payloads button:nth-child(2)::before { content: '◉'; color: #07b3b4; }
+#payloads button:last-child::before { content: '✦'; color: #b885ff; }
+#payloads button { gap: 6px; }
+@media (max-width: 590px) {
+  #view { flex-basis: 100%; order: -1; }
+  .launching #dock { padding: 6px; }
+  .launching .links button { font-size: 13px; padding: 7px 5px; }
+}
+@media (min-width: 720px) {
+  .at-desk #dock {
+    top: 4%;
+    left: calc(3.2vw + 60px);
+    transform: none;
+    bottom: auto;
+    padding: 4px 10px;
+  }
+  .at-desk #view, .at-desk #payloads, .at-desk #hint { display: none; }
+}
+#landing-scope {
+  width: clamp(83px, 14vw, 138px);
+  aspect-ratio: 1;
+  position: fixed;
+  left: 4%;
+  top: 43%;
+  transform: translateY(-50%);
+  pointer-events: none;
+  border: 2px solid #cd985b;
+  border-radius: 50%;
+  background:
+    linear-gradient(transparent 49.5%, #63daca99 49.5% 50.5%, transparent 50.5%),
+    linear-gradient(90deg, transparent 49.5%, #63daca99 49.5% 50.5%, transparent 50.5%),
+    repeating-radial-gradient(closest-side, #042b30e3 0 29%, #52e7cf9e 30% 31%, #042b30e3 32% 33%);
+  text-align: center;
+}
+#blip {
+  width: 8%;
+  aspect-ratio: 1;
+  position: absolute;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: currentColor;
+  box-shadow: 0 0 10px currentColor;
+}
+#miss {
+  position: relative;
+  top: 103%;
+  color: #ffe7b7;
+  font: bold 14px monospace;
+  text-shadow: 0 1px 5px #080d19;
 }
 #fly {
   color: var(--gold);

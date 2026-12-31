@@ -5,18 +5,17 @@ import * as THREE from 'three';
 import { mergeGeometries } from '../lib/BufferGeometryUtils.js';
 import { terrainHeight } from './terrain.js';
 import { clamp } from './utils.js';
+import { W, H, LABELS, PAYLOADS, panelGeometry, panelKey, paintPanel } from './flight-panel.js';
 
 export const CONSOLE = new THREE.Vector3(3.15, 0, -0.95);
 const local = new THREE.Vector3();
 const spot = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
 const hits = [];
-const ROW = 0.32;
-const SPOTS_ORDER = ['camp', 'foot', 'bunker', 'deck'];
 // What the lift has just climbed past, by height in metres
 const HEIGHTS = [[0, 'Going up. Hold on.'], [15, 'Level with the 33 engines'], [32, 'A ten-story building'], [57, 'The Leaning Tower of Pisa'],
   [71, 'A 747 standing on its tail'], [88, 'Top of the booster'], [96, 'Big Ben'], [108, 'Almost at the nose']];
-export const SPOT_NAMES = { camp: 'Camp', foot: 'Rocket', bunker: 'Bunker', deck: 'Tower' };
+export const SPOT_NAMES = LABELS;
 
 function painted(parts) {
   return mergeGeometries(parts.map(([g, color]) => {
@@ -106,46 +105,56 @@ export class Console {
     root.rotation.y = yaw;
     scene.add(root);
     const box = (w, h, d, x, y, z, tilt = 0) => new THREE.BoxGeometry(w, h, d).rotateX(tilt).translate(x, y, z);
-    const paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.25, emissive: 0x24180f });
+    const paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.15, emissive: 0x302015 });
     root.add(new THREE.Mesh(painted([
-      [box(0.5, 0.04, 0.36, 0, 0.02, 0), 0x20242c],
-      [box(0.3, 0.8, 0.2, 0, 0.42, -0.02), 0x39414f],
-      [box(0.74, 0.09, 0.42, 0, 0.86, 0, 0.3), 0xc9702a],
-      [box(0.68, 0.02, 0.36, 0, 0.907, 0.012, 0.3), 0x1c2028],
-      [box(0.62, 0.45, 0.04, 0, 1.165, -0.215, -0.16), 0x20242c],
+      [box(.82,.055,.44,0,.03,0),0x141a21],
+      [box(.55,.88,.26,0,.47,0),0x126173],
+      [box(.42,.8,.27,0,.47,0),0x132e38],
+      [box(.048,.88,.29,-.23,.47,0),0xffbc61],
+      [box(.048,.88,.29,.23,.47,0),0xffbc61],
+      [box(1.395,.62,.17,0,.964,-.09,-.78),0xefe0c3],
+      [box(1.414,.575,.12,0,.966,-.076,-.78),0x945731],
+      [box(1.353,.573,.117,0,1,-.054,-.78),0xf5dfb2],
     ]), paint));
 
     const canvas = document.createElement('canvas');
-    canvas.width = 512;
-    canvas.height = 368;
+    canvas.width = W;
+    canvas.height = H;
     this.ctx = canvas.getContext('2d');
     this.map = new THREE.CanvasTexture(canvas);
     this.map.colorSpace = THREE.SRGBColorSpace;
-    const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.58, 0.417), new THREE.MeshBasicMaterial({ map: this.map, toneMapped: false }));
-    screen.position.set(0, 1.168, -0.192);
+    this.map.anisotropy = 2;
+    this.map.generateMipmaps = false;
+    this.map.minFilter = THREE.LinearFilter;
+    const screen = new THREE.Mesh(panelGeometry(), new THREE.MeshBasicMaterial({ map: this.map, toneMapped: false }));
+    screen.position.set(0,1.055,0);
     this.screen = screen;
-    screen.rotation.x = -0.16;
+    screen.rotation.x = -.78;
     root.add(screen);
 
     const bar = (r, h, y, n = 8) => new THREE.CylinderGeometry(r, r, h, n).translate(0, y, 0);
     this.leverHandle = new Handle(this, 'lever');
-    this.leverHandle.root.position.set(-0.24, 0.9, 0.06);
+    this.leverHandle.root.position.set(-.445, .959, .106);
     this.leverHandle.tip.position.y = 0.22;
     this.leverHandle.root.add(new THREE.Mesh(painted([
-      [bar(0.012, 0.22, 0.11), 0x9aa3b0],
-      [new THREE.CylinderGeometry(0.026, 0.026, 0.14, 10).rotateZ(Math.PI / 2).translate(0, 0.22, 0), 0xe0321f],
+      [bar(.022,.22,.11),0xf6a344],
+      [bar(.054,.048,.025),0x947746],
+      ...[-1,1].map(s => [new THREE.CylinderGeometry(.031,.031,.012,14).rotateZ(Math.PI / 2).translate(s*.109,.22,0),0xffad47]),
+      [new THREE.CylinderGeometry(.036,.036,.212,14).rotateZ(Math.PI / 2).translate(0, 0.22, 0), 0xe0321f],
     ]), paint));
     this.stick = new Handle(this, 'stick');
-    this.stick.root.position.set(0.24, 0.9, 0.08);
+    this.stick.root.position.set(.352, .971, .11);
     this.stick.tip.position.y = 0.15;
     this.stick.root.add(new THREE.Mesh(painted([
-      [bar(0.011, 0.12, 0.05), 0x9aa3b0],
-      [new THREE.CylinderGeometry(0.028, 0.023, 0.12, 10).translate(0, 0.14, 0), 0x2f8fb0],
-      [new THREE.SphereGeometry(0.014, 8, 5).translate(0, 0.2, 0.004), 0x4be0ff],
+      [bar(.063,.05,.024,12),0x14191c],
+      [bar(0.018, 0.12, 0.05), 0x9aa3b0],
+      [bar(.054,.017,.062,12),0xcb9455],
+      [new THREE.CylinderGeometry(0.037, 0.033, 0.12, 10).translate(0, 0.14, 0), 0x142b39],
+      [new THREE.SphereGeometry(.026, 10, 5).translate(0, 0.2, 0.004), 0x4be0ff],
     ]), paint));
     // the abort button, under a guard that has to be lifted first
     this.abort = new Handle(this, 'abort');
-    this.abort.root.position.set(0, 0.905, 0.05);
+    this.abort.root.position.set(.55,.983,.103);
     this.abort.tip.position.y = 0.05;
     this.button = new THREE.Mesh(painted([[new THREE.CylinderGeometry(0.034, 0.036, 0.03, 14).translate(0, 0.02, 0), 0xf02314]]), paint);
     this.abort.root.add(this.button, new THREE.Mesh(painted([
@@ -160,7 +169,7 @@ export class Console {
       ...[[-0.055, 0.004], [0.055, 0.004], [-0.055, 0.108], [0.055, 0.108]].map(([x, z]) => [new THREE.BoxGeometry(0.008, 0.052, 0.008).translate(x, 0.026, z), 0xf2b51d]),
     ]), paint));
     this.abort.root.add(this.guard);
-    this.abort.root.rotation.x = 0.3;
+    this.abort.root.rotation.x = .61;
     root.add(this.leverHandle.root, this.stick.root, this.abort.root);
     this.lever = -1;
     this.handles = [this.leverHandle, this.stick, this.abort];
@@ -189,8 +198,8 @@ export class Console {
     return best;
   }
 
-  // Pointing at a handle takes it from where you stand. Pointing at the
-  // screen's top row, well away from both, picks a place to watch from.
+  // Give exact handle hits precedence. A generous cone for distance
+  // pointing must never steal a payload or a view key behind the grip.
   pick(caster) {
     let aimed = null, tight = 1;
     for (const h of this.handles) {
@@ -200,17 +209,27 @@ export class Console {
       const off = caster.ray.distanceToPoint(spot) / (0.075 + 0.025 * distance);
       if (distance < 5 && off < tight) { tight = off; aimed = { handle: h, det: h, point: spot.clone(), distance }; }
     }
-    if (aimed) return aimed;
+    if (aimed && tight < .32) return aimed;
     hits.length = 0;
     caster.intersectObject(this.screen, false, hits);
     const hit = hits[0];
-    if (hit && hit.distance < 6 && hit.uv.y > 1 - ROW) {
-      const i = Math.min(3, Math.floor(hit.uv.x * 4));
-      this.hover = i;
-      this.hoverAt = performance.now();
-      return { travel: SPOTS_ORDER[i], point: hit.point, distance: hit.distance };
+    if (hit && hit.distance < 6) {
+      const key = panelKey(hit.uv.x*W, (1-hit.uv.y)*H);
+      if (key) {
+        this.hover = key;
+        this.hoverAt = performance.now();
+        const action = PAYLOADS.includes(key) ? { payload: key } : { travel: key };
+        return { ...action, point: hit.point, distance: hit.distance };
+      }
     }
-    return null;
+    return aimed;
+  }
+
+  select(name) {
+    const ok = this.site.choosePayload(PAYLOADS.indexOf(name));
+    this.note = ok ? name+' loaded' : 'Payload locked for flight';
+    this.noteUntil = performance.now() + 1300;
+    this.audio.playFlat('tick', { gain: .36, rate: ok ? 1.25 : .65 });
   }
 
   pushAbort() {
@@ -238,12 +257,12 @@ export class Console {
       const y = Math.floor(site.liftY / 2) * 2;
       return [y + ' m', HEIGHTS.findLast(([h]) => y >= h)[1], '#ffffff'];
     }
-    if (state === 'ready') return site.blocked?.() ? ['HOLD', 'Show in progress', '#ffcf7a'] : ['GO', 'Push the red lever to launch', '#8dffb0'];
+    if (state === 'ready') return site.blocked?.() ? ['HOLD', 'Show in progress', '#ffcf7a'] : ['T–00:12', 'Push the red lever to launch', '#ffba42'];
     if (site.guardUp) return state === 'count' ? ['HOLD?', 'Press again to stop the count', '#ff8a70'] : ['ABORT?', 'Press again to blow it up', '#ff5a40'];
-    if (state === 'count' && site.tooClose && site.clock > -9) return ['T-' + Math.ceil(-site.clock), 'GET CLEAR! Pick Bunker above', '#ff6a50'];
+    if (state === 'count' && site.tooClose && site.clock > -9) return ['T–00:' + String(Math.ceil(-site.clock)).padStart(2,'0'), 'GET CLEAR! Choose Pad', '#ff6a50'];
     if (state === 'count') return ['T-' + Math.ceil(-site.clock), site.clock < -9 ? 'Fueling complete' : site.clock < -3 ? 'All systems go' : 'Main engine start', '#ffd584'];
     if (state === 'flight') return [plus(site.flight.t), Math.round((site.flight.y - 18) / 10) * 10 + ' m', '#ffffff'];
-    if (state === 'coast') return [plus(33 + t), 'Booster turning for home', '#ffffff'];
+    if (state === 'coast') return [plus(33 + t), site.payloadFired ? PAYLOADS[site.payload] + ' deployed' : 'Stage separation', '#ffffff'];
     if (state === 'return') return [Math.max(0, Math.round((site.back.y - 27) / 10) * 10) + ' m', site.pilot ? 'You have control' : 'Grab the stick to fly it', site.pilot ? '#7fe9ff' : '#ffd584'];
     if (state === 'caught') return ['CAUGHT', site.canSkip ? 'Lever: next rocket' : site.byHand ? 'By hand, ' + site.offCenter.toFixed(1) + ' m off center' : 'Booster is in the arms', '#8dffb0'];
     if (state === 'lost') return ['LOST', site.canSkip ? 'Lever: next rocket' : 'Well. That was exciting.', '#ff8a70'];
@@ -261,41 +280,17 @@ export class Console {
     this.button.position.y = performance.now() - (this.pushed ?? 0) < 160 ? -0.009 : 0;
     this.stick.root.rotation.set(this.tilt.y * 0.4, 0, -this.tilt.x * 0.4);
     if (performance.now() - (this.hoverAt ?? 0) > 120) this.hover = -1;
+    if (!this.root.visible) return;
     const lines = this.text(), { site } = this;
     if (performance.now() < (this.noteUntil ?? 0)) lines[1] = this.note;
     const fly = site.canFly ? (site.pilot || (performance.now() / 350) & 1 ? 2 : 1) : 0;
     const ready = this.leverHandle.armed && !site.blocked?.();
-    const key = lines.join() + this.hover + site.spot?.id + fly + ready + site.canAbort;
+    // Repaint moving instruments at most ten times a second.
+    const step = ['flight','coast','return'].includes(site.state) ? Math.floor(site.time*10) : 0;
+    const key = [site.state, ...lines, this.hover, site.spot?.id, fly, ready, site.canAbort, site.payload, step].join();
     if (key === this.key) return;
     this.key = key;
-    const { ctx: g } = this;
-    g.fillStyle = '#081019';
-    g.fillRect(0, 0, 512, 368);
-    g.textAlign = 'center';
-    g.fillStyle = lines[2];
-    g.font = '900 ' + (lines[0].length > 6 ? 96 : 132) + 'px sans-serif';
-    g.fillText(lines[0], 256, 232, 490);
-    g.fillStyle = '#c4d2e6';
-    g.font = '600 36px sans-serif';
-    g.fillText(lines[1], 256, 290, 490);
-    // what each handle is for, right above it
-    g.font = '700 27px sans-serif';
-    g.fillStyle = ready ? '#ff7a62' : '#5c4a4c';
-    g.fillText('\u25bc LAUNCH', 84, 349, 156);
-    g.fillStyle = site.canAbort ? '#ff5a40' : '#5c4a4c';
-    g.fillText('\u25bc ABORT', 256, 349, 140);
-    g.fillStyle = ['#4d6475', '#2f8fb0', '#7fe9ff'][fly];
-    g.fillText(site.canFly ? (site.pilot ? '\u25bc FLYING' : '\u25bc GRAB TO LAND') : '\u25bc FOR LANDING', 424, 349, 168);
-    SPOTS_ORDER.forEach((id, i) => {
-      const here = this.site.spot?.id === id;
-      g.fillStyle = here ? '#ffba4a' : this.hover === i ? '#37587c' : '#182839';
-      g.beginPath();
-      g.roundRect(i * 128 + 6, 8, 116, 96, 16);
-      g.fill();
-      g.fillStyle = here ? '#140f13' : '#ffffff';
-      g.font = '700 31px sans-serif';
-      g.fillText(SPOT_NAMES[id], i * 128 + 64, 67, 106);
-    });
+    paintPanel(this.ctx, site, lines, this.hover, ready);
     this.map.needsUpdate = true;
   }
 

@@ -377,7 +377,7 @@ renderer.setAnimationLoop((timestamp) => {
   if (Math.abs(targetY - player.position.y) < 2) {
     dy = clamp(dy, -2.2 * dt, 2.2 * dt);
   }
-  if (world.launch.spot.id === 'deck') dy = targetY - player.position.y; // ride the lift exactly
+  if (world.launch.spot.id === 'deck' || world.launch.onboard) dy = targetY - player.position.y; // ride the lift exactly
   player.position.y += dy;
 
   // floor-reference fallback: if the runtime refused 'local-floor', head

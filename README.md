@@ -41,22 +41,30 @@ supports Meta Quest, desktop browsers and touch screens.
 
 The display includes bright flashes and loud reports. Start with a low headphone volume.
 
-## The big launch
+## Stardust 07
 
-![The rocket lifting off, seen from the bunker](docs/launch.jpg)
+![The flight desk on the lakeshore](docs/stardust.jpg)
 
-East of camp, a chrome rocket stands 120 meters tall beside its tower. Point at the
-launch console's screen to pick where you watch from. The console travels with you.
+In **Free play**, choose **Rocket**. In VR, find the desk to the right of Star Drop.
+Pick a lens to load **Heart**, **Orbit** or **Prism**, then push the red lever or
+tap **Launch**. The payload locks when the 12-second countdown starts. You can
+change views during the flight.
 
-- **Rocket** puts you at its feet, looking straight up. Visit, but don't stay.
-- **Bunker** is an open blast wall near the pad. The cloud rolls right over you.
-- **Tower** puts you on an open lift beside the rocket. It climbs slowly to the nose,
-  128 meters up, past crews waving from the tower. Choose Tower again to go straight
-  up. After liftoff it comes down to the arms, ready for the catch.
-- **Camp** has the wide view across the water.
+- **Camp** gives you the wide view. The desktop controls are on the lakeshore.
+- **Pad** puts you behind the blast wall, close enough to see the flame trench.
+- **Tower** takes a slow lift up to the nose, 128 meters above the pad. Choose
+  Tower again to go straight up. The lift descends to the arms for the catch.
+- **Ridge** puts you next to the tracking dish above the hangars.
+- **Ship** gives you a level cockpit view with a compressed climb into space.
+  The payload bursts twice after separation. Tap the window or point through it
+  and press the trigger to fire extra shells. Switch to Tower to watch the catch.
+- **Base** is the small key above Abort. It puts you under the engines.
 
-Push the red lever to launch. On a screen, choose **Rocket** in Free play, pick a view,
-then **Launch**.
+![Orbit deploying in front of the flight deck](docs/orbit.jpg)
+
+### Launch and recovery
+
+![Stardust lifting off from the pad](docs/launch.jpg)
 
 - Every second launch uses NASA's real call from the last shuttle flight.
 - The engines light the desert before you hear them. Sound travels at its real speed,
@@ -64,13 +72,14 @@ then **Launch**.
   controllers shake with what you hear. The closer you stand, the harder it hits.
 - About 45 seconds after liftoff the booster drops back in with a double sonic boom,
   relights its engines and settles into the tower's arms.
-- **Fly it home** yourself: hold the flight stick on the console and lean it, or drag
-  on a screen, or use the arrow keys. The engines manage the descent and you steer.
-  Let go at any time and the autopilot finishes the job. It is possible to miss.
+- Choose **Fly it home** to steer by dragging on screen or using the arrow keys.
+  In VR, grab and lean the stick. Steer the dot to the center of the radar.
+  It turns turquoise inside the 3.6-meter capture radius. You can miss the catch.
+  Release the stick or choose **Autopilot** to hand control back.
 - A catch sets off a salute over the tower. Miss it by hand and it does not end quietly.
-- The launch itself never fails, unless you want it to. For 30 seconds after liftoff,
-  lift the guard on the **Abort** button and press again to blow it up. Then push the
-  lever for a fresh rocket.
+- **Abort** has a four-second guard. Press twice during countdown to cancel, or
+  twice in the first 30 seconds of flight to blow it up. For a fresh rocket,
+  push the lever again when the console is ready.
 - If you are still at its feet at zero, everything goes white and you wake up at camp.
 
 The show and a launch take turns, so the headset only ever draws one of them.

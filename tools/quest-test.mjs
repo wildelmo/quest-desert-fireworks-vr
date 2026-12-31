@@ -196,6 +196,23 @@ try {
     await step();
     launch.abort();
     await moveGrip(origin);
+    // Aim a real Touch ray at a curved lens, board the ship and hit the
+    // Camp key with the panel now in its new frame of reference.
+    const startPosition = player.position.clone(), startRotation = player.quaternion.clone();
+    const panelPoint = (x, y, z = .01) => desk.screen.localToWorld(new THREE.Vector3(x,y,z));
+    await lookAt(panelPoint(-.302, .14, .045));
+    await select();
+    checks.prismSelected = launch.payload === 2;
+    await lookAt(panelPoint(.21, -.17));
+    await select();
+    checks.shipView = launch.onboard && launch.cabin.root.visible && player.position.y > 120;
+    await lookAt(panelPoint(-.206, -.17));
+    await select();
+    checks.homeView = launch.spot.id === 'camp' && !launch.cabin.root.visible && player.position.y < 1;
+    // Restore the original spawn for the following rack interaction.
+    player.position.copy(startPosition);
+    player.quaternion.copy(startRotation);
+    await step();
     console.log('Launch console', JSON.stringify(checks));
     const slot = world.restocker.slots.find((s) => s.anchor.name === 'rocketGrand');
     const item = slot.item;

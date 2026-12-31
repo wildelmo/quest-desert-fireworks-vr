@@ -798,6 +798,11 @@ export class XRHand {
       }
       return;
     }
+    if (fromTrigger && target?.payload) {
+      this.ix.world.launch.console.select(target.payload);
+      this.pulse(0.35, 40, 2);
+      return;
+    }
     if (fromTrigger && target?.travel) {
       this.pulse(0.4, 60, 2);
       this.ix.travel(target.travel);
@@ -924,7 +929,7 @@ export class XRHand {
       this.pen.active ? 'Skywriting' :
       this.held?.orb ? (this.overCup ? 'Release to launch' : this.held.design.name + ' · Toss') :
       this._overHandle ? this._overHandle.cue :
-      this._overSpot ? SPOT_NAMES[this._overSpot] : this._overExit ? 'EXIT' : placeable(this.held) ? this.held.design.name : focus ? actionFor(focus) : null;
+      this._overSpot ? SPOT_NAMES[this._overSpot] ?? this._overSpot : this._overExit ? 'EXIT' : placeable(this.held) ? this.held.design.name : focus ? actionFor(focus) : null;
     if (this._displayIndex !== director.index || this._displayMode !== director.mode || this._lastCue !== cue || this._row !== row) {
       this._row = row;
       this._lastCue = cue;
@@ -957,7 +962,7 @@ export class XRHand {
       const label = teleport ? (teleport.valid ? (teleport.pinned ? 'Release stick to go' : 'Grip pins • Release to go') : 'Trigger cancels') :
         this.pen.active ? 'Release to fire • Trigger cancels' :
         this.held?.orb ? (this.overCup ? 'Star Drop' : 'Cup or lake • Trigger to toss') :
-        this._overSpot ? 'Trigger to go there' :
+        this._overSpot ? (SPOT_NAMES[this._overSpot] ? 'Trigger to go there' : 'Trigger to load') :
         this._overExit ? 'Trigger to leave' :
         placeable(this.held) ? 'Aim down • Trigger to plant' :
         row ? 'Trigger • '+(right?'A':'X')+'  Light all' : focus ?
@@ -1116,7 +1121,7 @@ export class XRHand {
     const target=aiming ? pointed(this.ix,this.aim) : null;
     this._overExit=!!target?.exit;
     this._overHandle=this._consoleHandle(this.grip.getWorldPosition(_v1), target);
-    this._overSpot=this._overHandle ? null : target?.travel ?? null;
+    this._overSpot=this._overHandle ? null : target?.travel ?? target?.payload ?? null;
     if (this._overSpot || this._overHandle) best = null;
     if (!best && target?.item) {
       best=target.item;
@@ -1322,7 +1327,7 @@ export class DesktopControls {
   arrive(spot) {
     this.atStand = false;
     this.yaw = spot.yaw;
-    this.pitch = spot.id === 'camp' ? 0.1 : 0.32;
+    this.pitch = spot.id === 'ship' ? 0 : spot.id === 'camp' || spot.id === 'ridge' ? 0.1 : 0.32;
     this.follow = this.ix.world.launch.busy ? { launch: true, until: Infinity } : null;
     this.syncView();
   }
@@ -1429,6 +1434,10 @@ export class DesktopControls {
       } else this.toggleGrab();
       return;
     }
+    if (!this.held && hit?.payload) {
+      this.ix.world.launch.console.select(hit.payload);
+      return;
+    }
     if (!this.held && hit?.travel) {
       this.ix.travel(hit.travel);
       return;
@@ -1496,7 +1505,7 @@ export class DesktopControls {
       const remaining = until - ix.fireworks.time;
       if (this.follow.launch) {
         const { launch } = ix.world;
-        if (!launch.busy || launch.state === 'stacking') this.follow = null;
+        if (!launch.busy || launch.onboard || launch.state === 'stacking') this.follow = null;
         else {
           const d = launch.focus(_v1).sub(ix.camera.getWorldPosition(_v2));
           const turn = Math.atan2(-d.x, -d.z) - this.yaw;
@@ -1557,6 +1566,7 @@ export class DesktopControls {
     this.volley.hidden = count < 2;
     let msg = 'Choose a firework · Drag to look around';
     if (hit?.exit) msg = 'Exit to menu';
+    else if (hit?.payload) msg = 'Load ' + hit.payload;
     else if (hit?.travel) msg = 'Go to: ' + SPOT_NAMES[hit.travel];
     else if (this.held?.orb) msg = this.held.design.name + ' · Tap the cup to launch or the lake to skip';
     else if (this.held?.isTorch) msg = 'Torch · Touch a fuse or tap a firework';

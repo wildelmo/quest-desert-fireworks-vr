@@ -7,12 +7,14 @@ import { clamp, randRange, smoothstep } from './utils.js';
 import { WIND } from './wind.js';
 import { CELL } from './particles.js';
 import { siteUniforms, siteMaterial, boosterModel, shipModel, towerModel, armModel,
-  enginesModel, liftModel, yardModels, lampModel,
+  enginesModel, liftModel, yardModels, lampModel, dishModel,
   SHIP_BASE, STACK_H, TOWER_X, FIN_Y, BUNKER, DECK } from './launch-models.js';
 import { CloudPool, flameMesh, engineGlow } from './launch-fx.js';
 import { stepAscent, startReturn, stepReturn, MOUNT_Y, CATCH_Y, COUNT_FROM, IGNITION,
   SEPARATION, RETURN_AT } from './launch-flight.js';
 import { Console } from './launch-console.js';
+import { createCabin, releasePayload } from './stardust.js';
+import { PAYLOADS } from './flight-panel.js';
 
 export const PAD = new THREE.Vector3(PAD_X, 0, PAD_Z);
 const SITE_YAW = Math.atan2(-PAD.x, -PAD.z);
@@ -23,13 +25,15 @@ const Y = new THREE.Vector3(0, 1, 0);
 const orange = new THREE.Color(1, 0.4, 0.11);
 const rnd = Math.random;
 
-// Four places to watch from. The console travels with you. Pad-local, with
+// Six places to watch from. The console travels with you. Pad-local, with
 // `at` the point to face; camp keeps its own fixed spot beside the stand.
 export const SPOTS = [
   { id: 'camp', name: 'Camp', x: 0, z: 0 },
-  { id: 'foot', name: 'Rocket', x: -8, z: 18, at: [0, 0] },
-  { id: 'bunker', name: 'Bunker', x: BUNKER[0], z: BUNKER[1], at: [5, 0] },
-  { id: 'deck', name: 'Tower', x: DECK.x - DECK.w + 2, z: DECK.z - 0.6, y: DECK.y, at: [0, 0], aside: -1 },
+  { id: 'foot', name: 'Base', x: -8, z: 18, at: [0, 0] },
+  { id: 'bunker', name: 'Pad', x: BUNKER[0], z: BUNKER[1], at: [5, 0] },
+  { id: 'deck', name: 'Tower', x: DECK.x - DECK.w + .32, z: DECK.z - DECK.d + .32, y: DECK.y, at: [0, 0], aside: -1 },
+  { id: 'ridge', name: 'Ridge', x: -110, z: 112, at: [0, 0] },
+  { id: 'ship', name: 'Ship', x: 0, z: 10, y: 128, at: [0, 200] },
 ];
 const ABORT_FOR = 30; // seconds after liftoff the red button still works
 const SCORCH = 44; // nobody watches ignition from closer than this
@@ -51,6 +55,11 @@ export class LaunchSite {
     this.ship = shipModel(shipMat);
     this.booster.rotation.order = this.ship.rotation.order = 'YXZ';
     this.tower = towerModel(plain);
+    this.dish = dishModel(plain);
+    root.add(this.dish);
+    this.payload = 1;
+    this.cabin = createCabin();
+    scene.add(this.cabin.root);
     this.arms = [1, -1].map((side) => armModel(plain, side));
     this.engines = [false, true].map((fine) => enginesModel(mat, fine));
     this.booster.add(...this.engines);
@@ -60,7 +69,7 @@ export class LaunchSite {
     [this.yard, this.crew] = yardModels(plain);
     this.crewHere = { value: 1 };
     this.lampTime = { value: 0 };
-    root.add(this.booster, this.ship, this.tower, ...this.arms, this.lift, this.yard, this.crew, lampModel(this.lampTime, this.crewHere));
+    root.add(this.booster, this.ship, this.tower, ...this.arms, this.lift, this.yard, this.crew, lampModel(this.lampTime, this.crewHere, pool.uniforms.uRes));
     this.lift.position.set(DECK.x, DECK.y, DECK.z);
     root.updateMatrixWorld(true);
 
@@ -83,6 +92,7 @@ export class LaunchSite {
     for (const s of SPOTS) {
       if (!s.at) continue;
       s.stand = this.world(s.x, s.y ?? 0, s.z, new THREE.Vector3());
+      if (s.id === 'ridge') s.stand.y = terrainHeight(s.stand.x, s.stand.z);
       this.world(s.at[0], 0, s.at[1]);
       s.yaw = Math.atan2(s.stand.x - v.x, s.stand.z - v.z);
     }
@@ -101,6 +111,8 @@ export class LaunchSite {
     this.clock = 0;
     this.hurry = false;
     this.flight = null;
+    this.payloadFired = 0;
+    this.lastRelease = -Infinity;
     this.back = null;
     this.pilot = null;
     this.throttle = 0;
@@ -155,6 +167,45 @@ export class LaunchSite {
     this.poseLift();
     this.spot = SPOTS.find((s) => s.id === id) ?? SPOTS[0];
     this.console.place(this.spot);
+    this.cabin.root.visible = id === 'ship';
+    if (this.onboard) this.poseCabin();
+  }
+
+  get onboard() { return this.spot.id === 'ship'; }
+
+  // Compress the climb to the local sky volume. Keep the window, control
+  // surface and floor in one frame, independent of headset orientation.
+  poseCabin() {
+    const { root, earth, field, instruments } = this.cabin;
+    const climb = Math.min(1, ((this.flight?.y ?? MOUNT_Y) - MOUNT_Y) / 750);
+    const height = Math.max(0, climb) * (this.state === 'stacking' ? 1 - smoothstep(0, 13, this.clock) : 1);
+    instruments(this, height);
+    const { stand, yaw, y } = this.spot;
+    stand.y = this.console.root.position.y = y + height * 750;
+    root.position.copy(stand);
+    root.rotation.y = yaw;
+    earth.material.opacity = smoothstep(.018, .58, height);
+    field.material.opacity = earth.material.opacity * .65;
+    earth.visible = height > .018;
+  }
+
+  choosePayload(i) {
+    if (this.busy || !PAYLOADS[i]) return false;
+    this.payload = i;
+    return true;
+  }
+
+  firePayload() {
+    if (this.blocked?.() || this.time - this.lastRelease < 1.8) return false;
+    this.lastRelease = this.time;
+    const center = new THREE.Vector3();
+    if (this.onboard) {
+      center.set(0, 9, -72).applyAxisAngle(Y, this.spot.yaw).add(this.spot.stand);
+    } else {
+      this.world(-48, 240, -10, center);
+    }
+    releasePayload(this, center, this.eyeAt, this.onboard ? 1 : 2.35);
+    return true;
   }
 
   // Up beside the nose for the launch, down level with the arms for the catch
@@ -169,6 +220,7 @@ export class LaunchSite {
   // Moves before the player does each frame, so the floor never slips under
   // them. Gentle starts and stops, and a steady climb in between.
   ride(dt) {
+    if (this.onboard) return this.poseCabin();
     if (this.spot.id !== 'deck' || !dt) return;
     if (this.liftWait > 0 && this.state !== 'count') return void (this.liftWait -= dt);
     const go = this.liftStop - this.liftY;
@@ -180,12 +232,18 @@ export class LaunchSite {
     else this.liftY += this.liftV * dt;
     this.poseLift();
   }
-  // The lift is the one floor that isn't terrain.
   floorAt(x, z) {
+    if (this.onboard) return this.spot.stand.y;
     return this.spot.id === 'deck' ? this.liftY : terrainHeight(x, z);
   }
   // Keep a walking (or leaning) player inside the railings.
   hold(player, head) {
+    if (this.onboard) {
+      v.copy(head).sub(this.spot.stand).applyAxisAngle(Y, -this.spot.yaw);
+      w.set(clamp(v.x, -.48, .48) - v.x, 0, clamp(v.z, -.24, .34) - v.z);
+      player.position.add(w.applyAxisAngle(Y, this.spot.yaw));
+      return;
+    }
     if (this.spot.id !== 'deck') return;
     this.root.worldToLocal(v.copy(head));
     const dx = clamp(v.x, DECK.x - DECK.w + 0.3, DECK.x + DECK.w - 0.3) - v.x;
@@ -193,7 +251,7 @@ export class LaunchSite {
     if (dx || dz) player.position.add(w.set(dx, 0, dz).applyAxisAngle(Y, SITE_YAW));
   }
   get tooClose() {
-    return (this.spot.id !== 'deck' || this.liftY < 40) && Math.hypot(this.eyeAt.x - PAD.x, this.eyeAt.z - PAD.z) < SCORCH;
+    return !this.onboard && (this.spot.id !== 'deck' || this.liftY < 40) && Math.hypot(this.eyeAt.x - PAD.x, this.eyeAt.z - PAD.z) < SCORCH;
   }
   // Push the stick away from you and the booster moves away from you,
   // whichever side of the pad you're on.
@@ -213,8 +271,8 @@ export class LaunchSite {
     else if (this.state === 'count') this.abort();
     else {
       this.guard = 0;
-      this.world(0, this.flight.y + 45, this.flight.z);
-      this.explode(v.clone(), 1 + clamp(this.flight.y / 900, 0, 1.6));
+      if (this.onboard) this.onToasted?.();
+      this.explode(this.world(0, this.flight.y + 45, this.flight.z).clone(), 1 + clamp(this.flight.y / 900, 0, 1.6));
     }
     return true;
   }
@@ -263,11 +321,15 @@ export class LaunchSite {
   // Where a flat-screen camera should look, in world space.
   focus(out) {
     const s = this.state;
-    if (s === 'flight') return this.world(0, this.flight.y + (this.flight.t < 5 ? 48 : 12), this.flight.z, out);
-    if (s === 'coast') return this.world(-20, 420, 0, out);
+    if (s === 'flight') return this.world(0, this.flight.y + (this.flight.t < 5 ? 36 : 12), this.flight.z, out);
+    if (s === 'coast') return this.world(-48, 240, -10, out);
     if (s === 'return') return this.world(this.back.x * 0.6, Math.max(78, this.back.y + 30), this.back.z * 0.6, out);
     if (s === 'lost') return out.copy(this.wreck);
-    return this.world(0, 74, 0, out);
+    if (s === 'caught' && (this.spot.id === 'ridge' || this.spot.id === 'camp')) {
+      const rise = smoothstep(1, 3, this.clock) * (1 - smoothstep(7, 10, this.clock));
+      return this.world(0, 74 + 38 * rise, 0, out);
+    }
+    return this.world(0, this.spot.id === 'bunker' ? 48 : 74, 0, out);
   }
 
   // ---- frame -------------------------------------------------------------
@@ -277,6 +339,8 @@ export class LaunchSite {
     this.throttle = 0;
     this.clock += dt;
     this[this.state + 'Phase'](dt);
+    this.root.worldToLocal(this.focus(w));
+    this.dish.quaternion.setFromUnitVectors(Y, w.sub(this.dish.position).normalize());
     this.shine(dt, time);
     this.listen(dt, time);
     this.clouds.update(dt, this.eyeAt, WIND);
@@ -413,6 +477,7 @@ export class LaunchSite {
 
   coastPhase(dt) {
     const t = this.clock, f = this.flight;
+    if (this.payloadFired < 2 && t >= 2 + 5 * this.payloadFired && this.firePayload()) this.payloadFired++;
     // the ship dwindles to a star
     this.star.position.addScaledVector(this.starV, dt);
     this.starV.multiplyScalar(1 + dt * 0.03);
@@ -497,11 +562,12 @@ export class LaunchSite {
 
   // The tower celebrates a catch.
   salute() {
-    const colors = [[0xffc659, 0xfff1c9], [0x4fc3ff, 0xe6fbff], [0xff5d7a, 0xffd2b0]];
+    const colors = [[0x16ffda, 0xc2fcff], [0xff5d7a, 0xffd2b0], [0xffc659, 0xfff1c9]];
+    const positions = [-62, 78, -31, 49, -78, 12];
     for (let i = 0; i < 6; i++) this.fw.schedule(2 + i * 0.55 + (i === 5 ? 0.5 : 0), () => {
       if (this.state !== 'caught') return;
-      const [a, b] = colors[i % 3];
-      this.world(TOWER_X - 20 + randRange(-48, 48), randRange(172, 205), randRange(-30, 20));
+      const [a, b] = colors[Math.floor(i / 2)];
+      this.world(positions[i], 151 + 9 * i, randRange(-30, -6));
       this.fw.burst(v.clone(), { pattern: i === 5 ? 'chrys' : 'peony', size: i === 5 ? 1.05 : 0.7, palette: { a, b }, sound: i === 5 ? 'big' : 'med' });
     });
   }
@@ -696,7 +762,7 @@ export class LaunchSite {
 
   // Loose sand jumps around your feet while the pressure wave is on you.
   raiseDust(dt, time) {
-    if (this.rumble < 0.3) return;
+    if (this.onboard || this.rumble < 0.3) return;
     this.dustAcc += dt * 130 * this.rumble;
     const n = Math.floor(this.dustAcc);
     this.dustAcc -= n;

@@ -37,6 +37,10 @@ try {
     const step = (s, until, draw = true) => {
       for (let i = 0; i < s * 30; i++) {
         const t = fw.time + 1 / 30;
+        if (L.onboard) {
+          L.ride(1 / 30);
+          player.position.y = L.floorAt(player.position.x, player.position.z);
+        }
         camera.getWorldPosition(L.eyeAt);
         world.update(1 / 30, t);
         fw.update(1 / 30, t);
@@ -86,6 +90,7 @@ try {
       if (sound === null && L.rumble > 0.2) sound = L.clock;
       return L.state === 'return';
     });
+    checks.bothReleases = L.payloadFired === 2;
     checks.lightBeforeSound = darkness < sound - 0.3;
     checks.caught = step(50, () => L.state === 'caught' || L.state === 'lost') && L.state === 'caught';
     checks.readyAgain = step(70, () => L.state === 'ready');
@@ -145,8 +150,14 @@ try {
     checks.railings = Math.abs(inside.x) < 9.5 && Math.abs(inside.z) < 2.6;
     // pointing at the screen picks a place
     const ray = new THREE.Raycaster(), face = L.console.screen;
-    ray.set(face.localToWorld(at.set(0.07, 0.16, 1)), new THREE.Vector3(0, 0, -1).transformDirection(face.matrixWorld));
-    checks.pointToTravel = L.console.pick(ray)?.travel === 'bunker';
+    const hit = (x, y) => {
+      ray.set(face.localToWorld(at.set(x, y, 1)), new THREE.Vector3(0, 0, -1).transformDirection(face.matrixWorld));
+      return L.console.pick(ray);
+    };
+    checks.pointToTravel = ['camp', 'bunker', 'deck', 'ridge', 'ship'].every((id, i) =>
+      hit(-.206 + .104 * i, -.17)?.travel === id) && hit(.556, .189)?.travel === 'foot';
+    checks.lenses = ['Heart', 'Orbit', 'Prism'].every((name, i) =>
+      hit(-.546 + .122 * i, .14)?.payload === name);
     // reaching for the stick takes the stick, whatever the pointer crosses
     const tip = L.console.stick.barWorldPos(new THREE.Vector3()), eyes = new THREE.Vector3(0, 1.5, 0.75);
     L.console.root.localToWorld(eyes);
@@ -168,6 +179,32 @@ try {
     checks.autopilotTakesOver = L.pilot === null;
     L.abort();
     checks.abortClean = L.state === 'ready' && L.clouds.live.length === 0 && L.ship.visible;
+    // Ride a complete ascent and check the position of the floor and the
+    // controls at staging. Looking through the window should show the burst.
+    ix.travel('ship');
+    step(.2, null, false);
+    checks.safeSeat = L.cabin.root.visible && !L.tooClose && player.position.y === 128;
+    checks.loadHeart = L.choosePayload(0) && L.start() && !L.choosePayload(2);
+    step(55, () => L.payloadFired === 1, false);
+    checks.orbit = L.state === 'coast' && L.onboard && L.payload === 0 && L.cabin.earth.material.opacity === 1 &&
+      L.console.root.position.y === player.position.y && player.position.y === L.cabin.root.position.y;
+    step(1, null, false);
+    player.rotation.set(0, L.spot.yaw, 0);
+    camera.rotation.set(0, 0, 0);
+    pool.update(fw.time, 480, 360);
+    renderer.render(scene, camera);
+    peak.cabin = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles };
+    checks.cabinBudget = peak.cabin.calls <= 70 && peak.cabin.triangles < 110000;
+    checks.noDoubleFire = !L.firePayload();
+    step(1, null, false);
+    checks.extraPayload = L.firePayload();
+    ix.travel('ridge');
+    step(.2, null, false);
+    checks.disembark = !L.cabin.root.visible && player.position.y > 20 && player.position.y < 30;
+    L.abort();
+    checks.prism = L.choosePayload(2) && L.firePayload();
+    ix.travel('camp');
+    step(.2, null, false);
     checks.voices = ['tMinus', 'countdown', 'realCountdown', 'launchRumble', 'returning', 'landing', 'caught'].every((n) => heard.has(n));
     document.querySelector('#fps-btn').click();
     checks.rateOn = !document.querySelector('#fps').hidden;

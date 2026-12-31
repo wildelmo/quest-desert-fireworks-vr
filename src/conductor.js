@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { SkyPen } from './skywriting.js';
-import { SPOT_NAMES } from './launch-console.js';
+import { VIEWS, LABELS, PAYLOADS, landingMark } from './flight-panel.js';
 import { clamp } from './utils.js';
 import { clearArch, traceArch } from './echo-shore.js';
 import { terrainHeight } from './terrain.js';
@@ -77,6 +77,7 @@ export class Conductor {
   // drag-integrated trajectory so that it opens under the pointer, even
   // when looking up in VR. Keep low taps clear of the far bank.
   launch(origin, ray, source, repeat = false, drawing = null) {
+    if (this.world.launch?.onboard) return this.world.launch.firePayload();
     const fw = this.fw;
     const elapsed = fw.time - (this.lastLaunch.get(source) ?? -Infinity);
     // People lift the pen briefly between strokes. Give quick successive
@@ -315,6 +316,13 @@ export function setupStage(ix, director, enterCamp, exit) {
   }
   canvas.addEventListener('pointerdown', (e) => {
     if (!active || pointer || e.button !== 0) return;
+    if (atPad && launch.console.root.visible) {
+      aim(e.clientX / innerWidth, e.clientY / innerHeight);
+      const hit = launch.console.pick(ray);
+      if (hit?.travel) return goTo(hit.travel);
+      if (hit?.payload) return launch.console.select(hit.payload);
+      if (hit?.handle) return hit.handle.autoPlunge();
+    }
     canvas.setPointerCapture(e.pointerId);
     pointer = { id: e.pointerId, x: e.clientX / innerWidth, y: e.clientY / innerHeight };
     if (writing) {
@@ -365,6 +373,9 @@ export function setupStage(ix, director, enterCamp, exit) {
   const { launch } = world;
   const rocket = document.querySelector('#launch-rocket');
   const stick = document.querySelector('#fly');
+  const scope = document.querySelector('#landing-scope');
+  const blip = document.querySelector('#blip');
+  const miss = document.querySelector('#miss');
   const view = document.querySelector('#view');
   const leavePad = document.querySelector('#leave-pad');
   // On a screen the first tap turns to the pad. Pick a view, then launch.
@@ -375,13 +386,29 @@ export function setupStage(ix, director, enterCamp, exit) {
       setWriting(false);
       director.resetLoop();
       atPad = true;
-      goTo('bunker');
-    } else if (launch.state === 'count') launch.abort();
-    else if (launch.canAbort) launch.console.pushAbort();
+      goTo('camp');
+    } else if (launch.canAbort) launch.console.pushAbort();
     else if (launch.start()) launch.console.throwLever();
   };
-  const views = ['bunker', 'deck', 'camp', 'foot'];
-  view.onclick = () => goTo(views[(views.indexOf(launch.spot.id) + 1) % views.length]);
+  const payloads = document.querySelector('#payloads');
+  function key(group, label, action) {
+    const b = document.createElement('button');
+    b.textContent = label;
+    b.onclick = action;
+    group.append(b);
+    return b;
+  }
+  const views = [...VIEWS, 'foot'];
+  const viewKeys = views.map(id => key(view, LABELS[id], () => goTo(id)));
+  const lenses = PAYLOADS.map(name => key(payloads, name, () => launch.console.select(name)));
+  let atDesk = false;
+  const deskVisible = () => atPad && launch.spot.id === 'camp' && !launch.busy;
+  function highlight(keys, index) {
+    for (let i = 0; i < keys.length; i++) {
+      const pressed = String(i === index);
+      if (keys[i].getAttribute('aria-pressed') !== pressed) keys[i].setAttribute('aria-pressed', pressed);
+    }
+  }
   leavePad.onclick = () => {
     launch.abort();
     atPad = false;
@@ -397,14 +424,30 @@ export function setupStage(ix, director, enterCamp, exit) {
   function layout() {
     const narrow = camera.aspect < 0.88;
     const showing = world.show.running || world.detonator.anim === 'down';
+    ui.classList.toggle('at-desk', deskVisible());
     if (atPad) {
-      camera.fov = narrow ? 88 : 72;
-      camera.updateProjectionMatrix();
       const { spot } = launch;
-      if (spot.id === 'camp') ix.player.position.set(3, 0, 1);
-      else ix.player.position.copy(spot.stand);
-      ix.player.rotation.set(0, spot.yaw, 0);
-      camera.rotation.set(0.5, 0, 0);
+      atDesk = deskVisible();
+      const tower = spot.id === 'deck';
+      camera.fov = narrow ? 92 : atDesk ? 98 : launch.onboard ? 73 : tower ? 88 : 78;
+      camera.updateProjectionMatrix();
+      if (atDesk) {
+        // A second sightline from the lakeside for the screen-only director.
+        const range = Math.max(.73, .85 / camera.aspect);
+        const desk = launch.console.root;
+        desk.position.set(-42, .095, -28);
+        desk.rotation.y = Math.atan2(-191, -19) + .09;
+        desk.updateMatrixWorld(true);
+        ix.player.position.set(0, 0, range).applyAxisAngle(camera.up, desk.rotation.y).add(desk.position);
+        ix.player.position.y = terrainHeight(ix.player.position.x, ix.player.position.z);
+        ix.player.rotation.set(0, desk.rotation.y, 0);
+      } else {
+        if (spot.id === 'camp') ix.player.position.set(8, 0, -8.6);
+        else ix.player.position.copy(spot.stand);
+        ix.player.rotation.set(0, spot.yaw, 0);
+      }
+      camera.rotation.set(atDesk ? (narrow ? 0 : -.136) : launch.onboard ? -.045 : .5, 0, 0);
+      ix.player.updateMatrixWorld();
       return;
     }
     camera.fov = narrow ? 96 : showing ? 84 : 70;
@@ -436,8 +479,9 @@ export function setupStage(ix, director, enterCamp, exit) {
       pointer = null;
       director.resetLoop();
       document.body.classList.remove('watching');
-      atPad = lastFlying = false;
-      ui.classList.remove('launching');
+      atDesk = atPad = lastFlying = false;
+      ui.classList.remove('launching', 'at-desk');
+      launch.console.place(launch.spot);
       launch.console.root.visible = true;
       ui.hidden = true;
       active = false;
@@ -447,36 +491,56 @@ export function setupStage(ix, director, enterCamp, exit) {
       if (!active) return;
       ix.destination = null; // this mode places its own camera
       const flying = atPad;
-      if (flying !== lastFlying || (atPad && launch.spot !== lastSpot)) {
+      if (atDesk !== deskVisible() || flying !== lastFlying || (atPad && launch.spot !== lastSpot)) {
         lastFlying = flying;
         lastSpot = launch.spot;
         layout();
       }
-      if (flying) {
+      if (flying && !atDesk && !launch.onboard) {
         // Follow the rocket. Only ever on a flat screen, never in a headset.
-        const d = launch.focus(look).sub(camera.getWorldPosition(from));
+        launch.focus(look);
+        if (launch.spot.id === 'deck' && launch.liftY > 70) {
+          // Keep the sightline above the platform and between the railings.
+          if (launch.state === 'flight') look.y = launch.flight.y + 94;
+          else if (launch.state === 'ready' || launch.state === 'count') look.y = 117;
+          else look.y = Math.max(look.y, launch.liftY - 7);
+        }
+        const d = look.sub(camera.getWorldPosition(from));
         const k = 1 - Math.exp(-dt * 2.4);
         const turn = Math.atan2(-d.x, -d.z) - ix.player.rotation.y;
         ix.player.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * k;
-        const lift = Math.max(0.3, Math.atan2(d.y, Math.hypot(d.x, d.z)));
+        const lift = Math.max(-1.35, Math.atan2(d.y, Math.hypot(d.x, d.z)));
         camera.rotation.x += (Math.min(1.35, lift) - camera.rotation.x) * k;
       }
-      const showLabel = !atPad ? 'Rocket' : launch.state === 'count' ? 'Abort' : launch.canAbort ? (launch.guardUp ? 'Sure? Blow it up' : 'Abort') : launch.canSkip ? 'Next rocket' : 'Launch';
+      const showLabel = !atPad ? 'Rocket' : launch.canAbort ? (launch.guardUp ? (launch.state === 'count' ? 'Confirm abort' : 'Blow it up') : 'Abort') : launch.canSkip ? 'Next rocket' : 'Launch';
       if (rocket.textContent !== showLabel) rocket.textContent = showLabel;
       rocket.hidden = world.show.running || (atPad && !['ready', 'count'].includes(launch.state) && !launch.canSkip && !launch.canAbort);
       view.hidden = leavePad.hidden = !atPad;
-      launch.console.root.visible = !atPad; // these buttons stand in for it
-      const viewLabel = 'View: ' + SPOT_NAMES[launch.spot.id];
-      if (view.textContent !== viewLabel) view.textContent = viewLabel;
+      launch.console.root.visible = !atPad || atDesk;
+      payloads.hidden = !atPad || launch.busy;
+      if (atPad) {
+        highlight(viewKeys, views.indexOf(launch.spot.id));
+        if (!launch.busy) highlight(lenses, launch.payload);
+      }
       toggle.hidden = flying;
       ui.classList.toggle('launching', flying);
       stick.hidden = !launch.canFly;
+      scope.hidden = !atPad || !launch.canFly;
+      if (!scope.hidden) {
+        const mark = landingMark(launch.back, ix.player.rotation.y - launch.root.rotation.y);
+        blip.style.left = 50 + 45 * mark.x + '%';
+        blip.style.top = 50 + 45 * mark.y + '%';
+        blip.style.color = mark.distance < 3.6 ? '#6cfff1' : '#ffb336';
+        miss.value = mark.distance.toFixed(1) + ' m';
+      }
       const pilotLabel = launch.pilot ? 'Autopilot' : 'Fly it home';
       if (stick.textContent !== pilotLabel) stick.textContent = pilotLabel;
       if (flying) {
         const [big, words] = launch.console.text();
-        const small = words.replace('Push the red lever to launch', 'Pick a view, then launch').replace('Pick Bunker below', 'Change your view').replace('Lever: next', 'Ready for the next').replace('Grab the stick to fly it', 'Autopilot has it');
-        hint.textContent = launch.pilot ? big + ' · Drag to steer into the arms' : big + ' · ' + small;
+        const small = words.replace('Push the red lever to launch', launch.onboard ? 'Tap the window to fire' : 'Load a payload and launch').replace('Pick Bunker below', 'Change your view').replace('Lever: next', 'Ready for the next').replace('Grab the stick to fly it', 'Autopilot has it');
+        const guide = launch.onboard && launch.state === 'coast' && launch.payloadFired === 2
+          ? 'Choose Tower to see the catch' : small;
+        hint.textContent = launch.pilot ? big + ' · Steer the dot to the center' : big + ' · ' + guide;
         hint.style.opacity = '1';
         messageUntil = ix.fireworks.time + 1;
       }

@@ -250,7 +250,7 @@ export class Teleport {
       !hand.pointer.visible ||
       !xr.isPresenting ||
       xr.getSession()?.visibilityState !== 'visible' ||
-      ix.hands.some((h) => h.plunger)
+      ix.world?.launch?.onboard || ix.hands.some((h) => h.plunger)
     ) {
       this.cancel();
       return false;

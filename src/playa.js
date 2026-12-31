@@ -94,6 +94,13 @@ export function createPlaya(scene, pool, shore) {
           float energy = min(1.05, uLights[i].w / (380. + dot(l,l) * 0.055));
           col += uTints[i] * energy * stripe * (0.12 + glint * 2.25);
         }
+        // Reflections of the hangar bays and tower lamps on the east bank.
+        if (reflected.x > .5) {
+          float bank = p.y + (149. - p.x) * reflected.z / reflected.x + 9.;
+          float lights = max(0., 1. - abs(bank + 16.) / 64.);
+          float stripe = pow(max(0., cos(bank * .24)), 6.);
+          col += vec3(1.,.44,.15) * lights * (.042 + stripe * max(.0,.34+wave.y*2.));
+        }
         if (uEngine.w > 0.) {
           vec3 dir = normalize(uEngine.xyz - vPos);
           float az = length(normalize(dir.xz) - normalize(reflected.xz));

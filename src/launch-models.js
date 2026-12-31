@@ -12,7 +12,11 @@ export const BUNKER = [-26, 52]; // pad-local x, z
 // strides of the hull, clear of the arms. w and d are half sizes.
 export const DECK = { x: 26.5, y: 0.35, z: 11, w: 9.5, d: 2.6, arms: 96, top: 128 };
 export const FIN_Y = 63.6; // the arms carry the booster under its grid fins
-const R = 4.5;
+const R = 5.35;
+const RED = [1.42, 0.115, 0.036], GOLD = [1.7, 0.86, 0.17], TEAL = [0.014, 0.24, 0.37];
+const IVORY = [1.45, 1.32, 1.06], INK = [0.028, 0.038, 0.065], RUST = [0.74, 0.19, 0.04];
+// Finish 6 is self-lit enamel or a lamp baked directly into its parent.
+const AMBER = [2.25, 0.76, 0.14], AQUA = [0.05, 1.6, 1.8];
 
 export function siteUniforms(pool) {
   return {
@@ -72,7 +76,7 @@ export function siteMaterial(shared) {
         if (dot(N, V) < 0.) N = -N;
         float steel = step(0.5, vFinish) * step(vFinish, 1.5);
         float tile = step(1.5, vFinish) * step(vFinish, 2.5);
-        float bell = step(2.5, vFinish);
+        float bell = step(2.5, vFinish) * step(vFinish,5.5);
         float burn = vFinish < 3.5 ? uBurn.x : vFinish < 4.5 ? uBurn.y : uBurn.z;
 
         // Rolled steel rings: each barrel section sits at a slightly
@@ -98,7 +102,7 @@ export function siteMaterial(shared) {
         vec3 env = mix(vec3(0.052, 0.045, 0.085), vec3(0.008, 0.011, 0.028), smoothstep(-0.02, 0.45, r.y));
         env = mix(vec3(0.035, 0.022, 0.02) + 0.05 * lamps, env, smoothstep(-0.12, 0.02, r.y));
         // two banks of floodlights and the moon, as long soft streaks
-        env += vec3(0.86, 0.93, 1.) * lamps *
+        env += vec3(1.0, 0.78, 0.58) * lamps *
           (1.35 * exp2(-pow((side - 0.52) * 9., 2.)) * step(-0.2, front)
            + 0.42 * exp2(-pow((side + 0.66) * 5., 2.)) + 0.1 * max(front, 0.));
         env += vec3(0.1, 0.13, 0.2) * exp2(-pow((side + 0.2) * 7., 2.)) * step(0., front);
@@ -107,7 +111,7 @@ export function siteMaterial(shared) {
         env += vShells * 1.4;
 
         float lampLit = 0.3 + 0.7 * max(dot(N.xz, normalize(vec2(-east.x + 0.6 * east.y, -east.y - 0.6 * east.x))), 0.);
-        vec3 lit = vec3(0.03, 0.035, 0.055) + vec3(0.36, 0.4, 0.47) * lamps * lampLit
+        vec3 lit = vec3(0.03, 0.035, 0.055) + vec3(0.54, 0.4, 0.34) * lamps * lampLit
           + uFireTint * fire * (0.3 + 1.1 * max(dot(N, fireDir), 0.)) + vShells;
         vec3 paint = vTint * lit;
         vec3 metal = env * vTint * (1. - 0.45 * seam);
@@ -119,6 +123,14 @@ export function siteMaterial(shared) {
         vec3 col = mix(paint, metal, steel);
         col = mix(col, vTint * lit + env * 0.09, tile);
         col = mix(col, vec3(0.05) * lit + burn * vec3(3.4, 2.3, 1.25) * vTint.x, bell);
+        if(vFinish>5.5) col=vTint*(.54+.46*uFlood);
+        else if(vFinish<.5) {
+          // Baked-in warm rim along the enamel and the metal of the gantry.
+          float edge = 1. - abs(dot(N,V));
+          col += vTint*(.038+.14*lampLit)+.09*env;
+          col += vec3(.28,.16,.055)*edge*edge + vec3(.13,.102,.064) * max(-N.x,0.);
+          col *= 1.-seam*.11;
+        }
         float haze = 1. - exp(-pow(dist * 0.0021, 2.)) ;
         col = mix(col, uFog, haze * exp(-max(height, 0.) / 160.));
         gl_FragColor = vec4(col, 1.);
@@ -166,6 +178,9 @@ class Kit {
     const g = new THREE.BoxGeometry(w, h, d).translate(x, y, z);
     return this.add(turn ? g.rotateY(turn) : g, color);
   }
+  light(x, y, z, w, h, d, color = AMBER) {
+    return this.add(new THREE.BoxGeometry(w,h,d).translate(x,y,z),color,6);
+  }
   build(material, name) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
@@ -193,6 +208,17 @@ export function boosterModel(material) {
     for (let j = 0; j < 3; j++) k.box(R + 2.4, 65, -1.8 + j * 1.8, 4.8, 1.1, 0.16, DARK, f);
     for (let j = 0; j < 2; j++) k.box(R + 2.1 + j * 2.4, 65, 0, 0.16, 1.1, 3.8, DARK, f);
   }
+  for (const [y, h, c] of [[2.9, 0.7, GOLD], [4, 1.2, RED], [67.6, 2.25, RED], [70, 0.32, GOLD]]) {
+    k.tube(R + 0.1, R + 0.1, y, y + h, c, 0, 24);
+  }
+  // Stencilled 07 follows the barrel on both sides.
+  for (const side of [0, Math.PI]) {
+    for (const [x,y,w,h] of [[-2,17,.68,4.9],[-.28,17,.68,4.9],[-1.14,19.25,1.8,.62],
+      [-1.14,14.75,1.8,.62],[1.36,19.25,2.1,.62],[2.1,18.67,.64,1.28]]) {
+      k.box(x,y,Math.sqrt(R*R-x*x)+.035,w,h,.28,INK,side);
+    }
+    k.add(new THREE.BoxGeometry(.72,4.2,.35).rotateZ(-.34).translate(1.38,16.45,R-.11).rotateY(side),INK);
+  }
   return k.build(material, 'Booster');
 }
 
@@ -215,24 +241,43 @@ export function enginesModel(material, fine) {
 
 export function shipModel(material) {
   const k = new Kit();
-  const profile = [new THREE.Vector2(R, 0), new THREE.Vector2(R, 33)];
-  for (let i = 1; i <= 8; i++) {
-    const u = i / 8;
-    profile.push(new THREE.Vector2(R * Math.pow(1 - Math.pow(u, 1.75), 0.62), 33 + 17 * u));
+  // The enamel livery wraps the curved nose, including the gold pinstripes.
+  const rings = [[0,R],[3,5.48],[23,5.45],[32,5.12],[38,4.55],[42,3.9],[45,3.1],[47.5,2.12],[50,0.03]];
+  function skin(a,b,c,finish=0,start=0,arc=Math.PI*2,n=28,offset=0) {
+    const profile = rings.slice(a,b+1).map(([y,r])=>new THREE.Vector2(r+offset,y));
+    k.add(new THREE.LatheGeometry(profile,n,start,arc),c,finish);
   }
-  k.add(new THREE.LatheGeometry(profile, 20), STEEL, 1);
-  // the heat shield wraps the far half, seen as a dark edge from camp
-  k.add(new THREE.LatheGeometry(profile.map((p) => new THREE.Vector2(p.x * 1.012 + 0.01, p.y)), 10, Math.PI * 0.56, Math.PI), TILE, 2);
-  k.add(new THREE.CircleGeometry(R, 20).rotateX(Math.PI / 2).translate(0, 0.4, 0), DARK);
-  const flap = (points, y) => {
-    for (const s of [-1, 1]) {
-      const shape = new THREE.Shape(points.map(([a, b]) => new THREE.Vector2(a, b)));
-      const g = new THREE.ExtrudeGeometry(shape, { depth: 0.55, bevelEnabled: false }).translate(R * 0.93, y, -0.25);
-      k.add(s < 0 ? g.rotateY(Math.PI) : g, TILE, 2);
+  skin(0,1,STEEL,1);
+  skin(1,4,IVORY);
+  skin(4,5,[.02,.04,.09],2);
+  skin(5,6,IVORY);
+  skin(6,8,RED);
+  for(const [y,r] of [[2.95,5.53],[38,4.59],[41.95,3.96],[44.94,3.17]]) k.tube(r,r-.04,y,y+.26,GOLD,0,28);
+  for(const turn of [0,Math.PI,1.13]){
+    skin(1,4,TEAL,0,turn-.39,.78,6,.068);
+    for(const edge of [-.416,.39])skin(1,4,GOLD,0,turn+edge,.026,1,.11);
+    // Faceted four-point brass badge, raised off the racing stripe.
+    const corners=[[0,30],[.59,22.1],[2,21],[.59,19.9],[0,12],[-.59,19.9],[-2,21],[-.59,22.1]];
+    const points=[];
+    for(let i=0;i<8;i++) {
+      points.push(0,21,6.22);
+      for(const [x,y] of [corners[i],corners[(i+1)%8]])points.push(x,y,5.68-x*x*.07);
     }
-  };
-  flap([[0, 0], [4.3, 1], [4.3, 7.5], [0, 15]], 1);
-  flap([[-0.5, 0], [3.1, 0.8], [2.5, 4.6], [-1.1, 8.4]], 34);
+    const star=new THREE.BufferGeometry();
+    star.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
+    star.computeVertexNormals();
+    k.add(star.rotateY(turn),[2.6,1.32,.26]);
+  }
+  for(const s of [-1,1]) {
+    const shape=new THREE.Shape([[4.9,2],[14.8,-.2],[14.4,5],[12,9],[8,15],[5,23]].map(([x,y])=>new THREE.Vector2(s*x,y)));
+    k.add(new THREE.ExtrudeGeometry(shape,{depth:1.15,bevelEnabled:false}).translate(0,0,-.575),RED);
+    k.beam([s*5,2.25,0],[s*14.78,.05,0],1.24,RUST);
+    k.beam([s*14.7,.1,0],[s*14.36,5,0],1.13,GOLD);
+    k.beam([s*14.36,5,0],[s*8,15,0],.89,GOLD);
+    k.beam([s*8,15,0],[s*5,23,0],.89,GOLD);
+    k.light(s*14.75,.14,0,.82,.66,1.32,s<0?AQUA:RED);
+    for(const z of [-.6,.6])k.beam([s*5,4,z],[s*14.5,2,z],.18,GOLD);
+  }
   return k.build(material, 'Ship');
 }
 
@@ -253,6 +298,17 @@ export function towerModel(material) {
     }
   }
   k.beam([x, TOWER_H, 0], [x, TOWER_H + 14, 0], 0.5);
+  for(let i=0;i<=10;i++) {
+    const y=i*step;
+    k.box(x,y,0,13.4,.56,13.5,RUST);
+    k.box(x,y+.7,6.73,13.45,.19,.16,GOLD);
+    k.light(x,y-.41,6.58,9.7,.33,.36);
+    k.light(x+6.58,y-.41,0,.36,.33,9.7);
+  }
+  k.box(x,147,0,9.5,3.6,9,INK);
+  k.light(x,147,4.52,8.85,1.8,.12);
+  k.box(x-2.1,72.5,6.9,4.15,145,1.1,TEAL);
+  for(const side of [-1,1])k.light(x-2.15+side*1.26,73,7.5,.23,146,.24,AQUA);
   // launch table
   const pale = [0.3, 0.31, 0.33];
   k.add(new THREE.RingGeometry(5.1, 10.5, 16).rotateX(-Math.PI / 2).translate(0, 17.4, 0), pale);
@@ -262,16 +318,80 @@ export function towerModel(material) {
     const a = ((i + 0.5) * Math.PI) / 3;
     k.beam([Math.cos(a) * 9.4, 0, Math.sin(a) * 9.4], [Math.cos(a) * 9.4, 14.4, Math.sin(a) * 9.4], 2, pale);
   }
-  // tank farm
-  for (let i = 0; i < 3; i++)
-    k.add(new THREE.CylinderGeometry(3.6, 3.6, 13, 12).translate(-39 - i * 9, 6.5, -20), [0.6, 0.62, 0.66]);
   // the bunker: a blast wall open to the sky, so the rocket fills it
   const [bx, bz] = BUNKER;
   k.box(bx, 0.42, bz - 1.75, 5.4, 0.95, 0.6, pale);
   for (const e of [-1, 1]) k.box(bx + e * 2.7, 0.85, bz - 0.4, 0.6, 1.8, 3.2, pale);
   for (const e of [-3.6, -0.4]) k.beam([x + e, 0, W + 2.6], [x + e, TOWER_H - 6, W + 2.6], 0.35); // lift rails
   k.add(new THREE.CircleGeometry(30, 20).rotateX(-Math.PI / 2).translate(0, 0.12, 0), [0.17, 0.17, 0.18]);
+  rangeBuildings(k);
   return k.build(material, 'Launch tower');
+}
+
+// All fixed buildings, glowing strips and pipes share the tower batch.
+function rangeBuildings(k) {
+  for(const x of [-24,-50]){
+    const hood = new THREE.CylinderGeometry(11,11,22,16,1,true,0,Math.PI)
+      .rotateY(-Math.PI/2).rotateX(-Math.PI/2).translate(x,2,-15);
+    k.add(hood,[.72,.74,.76]);
+    for(const z of [-4,-26]){
+      k.add(new THREE.CircleGeometry(11,16,0,Math.PI).translate(x,2,z),z===-4?RUST:INK);
+      k.add(new THREE.TorusGeometry(11,.55,4,12,Math.PI).translate(x,2,z),IVORY);
+    }
+    k.box(x,.7,-15,22,3,22,INK);
+    k.box(x,4,-3.86,17,8,1.1,INK);
+    k.light(x,3.63,-3.28,15.7,6.5,.06,[1.23,.38,.068]);
+    for(const u of [-7.6,-3.8,0,3.8,7.6]) k.box(x+u,3.5,-3.1,.28,7,.38,DARK);
+    for(const h of [2.4,4.8,6.9])k.box(x,h,-3.1,16,.15,.36,DARK);
+    k.light(x,8.6,-3.71,11,.31,.34);
+  }
+  // Covered pipes between the flame trench and hangars.
+  for (const y of [1.75,2.8]) k.beam([-58,y,4],[-9,y,4],.72,IVORY);
+  for(let x=-58;x<-10;x+=6) k.box(x,1.7,4,.54,3.4,1.4,RUST);
+  for(const x of [14,22,30]){
+    k.add(new THREE.CylinderGeometry(3,3,13,12).translate(x,6,-18),IVORY);
+    k.add(new THREE.SphereGeometry(3,12,4,0,Math.PI*2,0,Math.PI/2).translate(x,12.5,-18),IVORY);
+    k.add(new THREE.CylinderGeometry(3.1,3.1,.75,12,1,true).translate(x,10,-18),TEAL);
+  }
+  for(let j=0;j<12;j++){
+    const a=(j+.5)*Math.PI/6;
+    k.add(new THREE.BoxGeometry(4,1.2,.24).translate(0,15.5,10.55).rotateY(a),AMBER,6);
+  }
+  for(const side of [-1,1]){
+    k.box(BUNKER[0]+side*3,1.54,BUNKER[1]-1.72,.17,3.1,.16,GOLD);
+    k.light(BUNKER[0]+side*3,3.21,BUNKER[1]-1.72,.28,.32,.26);
+    k.beam([BUNKER[0]+side*2.6,1.87,BUNKER[1]-1.8],[BUNKER[0]+side*2.6,1.87,BUNKER[1]+1.5],.12,GOLD);
+  }
+  // Feet extend into the hillside on the downhill side of the rail.
+  k.beam([-124,27,93],[-104,27,93],.14,GOLD);
+  for(let x=-124;x<=-104;x+=4) k.box(x,23,93,.14,8,.14,DARK);
+  k.box(-119,27,85,14,8,12,INK);
+  k.light(-119,29,91.03,12,1,.09);
+  k.add(new THREE.CylinderGeometry(2,3,10,12).translate(-119,35,85),IVORY);
+}
+
+// A dish built around its local +Y axis so it can track both stages.
+export function dishModel(material) {
+  const k=new Kit();
+  const profile=[[0,0],[4,.42],[8,1.7],[12,3.9]].map(p=>new THREE.Vector2(...p));
+  k.add(new THREE.LatheGeometry(profile,24),[.65,.59,.56]);
+  for (const [r,y] of [[4,.42],[8,1.7]]) {
+    k.add(new THREE.TorusGeometry(r,.095,3,20).rotateX(Math.PI/2).translate(0,y,0),GOLD);
+  }
+  k.add(new THREE.TorusGeometry(12,.21,4,24).rotateX(Math.PI/2).translate(0,3.9,0),GOLD);
+  for(let i=0;i<8;i++){
+    const a=i*Math.PI/4, x=11.9*Math.cos(a), z=11.9*Math.sin(a);
+    // Back trusses stop short of the concave skin.
+    k.beam([0,-1.35,0],[x,3.26,z],.24,DARK);
+    k.beam([x,3.26,z],[x,3.92,z],.19,RUST);
+    if(i%2===0)k.beam([x,3.8,z],[0,10,0],.14,IVORY);
+  }
+  k.box(0,10,0,1.52,1.5,1.52,RUST);
+  k.light(0,11,0,.58,.48,.58,[2,.05,.025]);
+  const dish=k.build(material,'Tracking dish');
+  dish.scale.setScalar(.83);
+  dish.position.set(-119,40,85);
+  return dish;
 }
 
 // One arm, hinged at the tower's face. side = +1 reaches along the near side.
@@ -283,12 +403,14 @@ export function armModel(material, side) {
     const a = (L * i) / 6, b = (L * (i + 1)) / 6;
     k.beam([a, i % 2 ? 6 : 0, z], [b, i % 2 ? 0 : 6, z], 0.55);
   }
-  k.beam([L, 0, z], [L, 6, z], 0.9);
+  k.beam([L, 0, z], [L, 6, z], 0.9, RUST);
+  k.box(L/2,6.7,z,-L,.53,.98,RED);
+  for (const u of [0.1,0.45,0.8,1]) k.light(u*L,7.34,z,.52,.82,.52);
   return k.build(material, side > 0 ? 'Near arm' : 'Far arm');
 }
 
 export function liftModel(material) {
-  const k = new Kit(), { w, d } = DECK, steel = [0.2, 0.22, 0.25], rail = [0.75, 0.55, 0.12];
+  const k = new Kit(), { w, d } = DECK, steel = [0.2, 0.22, 0.25], rail = [1.9, 0.84, 0.1];
   k.box(0, -0.12, 0, w * 2, 0.24, d * 2, steel);
   for (const y of [0.55, 1.05]) {
     for (const e of [-1, 1]) {
@@ -391,7 +513,7 @@ export function yardModels(material) {
 export const YARD = { truck: [8.6, 18.4, 2.75] };
 
 // Work lights as points: a glow each, and no triangles.
-export function lampModel(time, crew) {
+export function lampModel(time, crew, resolution) {
   const p = [], c = [];
   const lamp = (x, y, z, r, g, b, blink = 0) => { p.push(x, y, z); c.push(r, g, b, blink); };
   for (let i = 0; i <= 9; i++) for (const e of [-1, 1]) for (const f of [-1, 1])
@@ -405,20 +527,33 @@ export function lampModel(time, crew) {
   const [tx, tz, turn] = YARD.truck;
   for (const e of [-0.7, 0.7]) lamp(tx + 2.85 * Math.cos(turn) + e * Math.sin(turn), 0.85, tz - 2.85 * Math.sin(turn) + e * Math.cos(turn), 1, 0.95, 0.8, 2);
   lamp(24, 2.5, -3.1, 1, 0.8, 0.5);
+  for (let i=0;i<20;i++){
+    const z=13+Math.sin(i*.075)*7;
+    lamp(-15-i*2.7,1.24,z,1,.49,.12);
+    lamp(-14-i*2.7,1.24,z-7,.25,.65,1);
+  }
+  for(const x of [-24,-50])for(let j=-2;j<=2;j++)lamp(x+j*4,4,-3.6,1,.55,.12);
+  for (const x of [-24,-50]) for (let i=0;i<=12;i++) {
+    const a=i*Math.PI/12;
+    lamp(x+10.8*Math.cos(a),2+10.8*Math.sin(a),-3.25,1,.51,.14);
+  }
+  for (let i=0; i<9; i++) lamp(-125+i*1.5,29.8,91.25,1,.55,.23);
+  for (let i=0; i<10; i++) lamp(TOWER_X-6.9,14.6*i+.45,6.8,1,.32,.08);
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
   g.setAttribute('tint', new THREE.Float32BufferAttribute(c, 4));
   const points = new THREE.Points(g, new THREE.ShaderMaterial({
-    uniforms: { uTime: time, uCrew: crew }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: { uTime: time, uCrew: crew, uRes: resolution }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     vertexShader: /* glsl */ `
       attribute vec4 tint;
       uniform float uTime, uCrew;
+      uniform vec2 uRes;
       varying vec3 vTint;
       void main() {
         vec4 mv = modelViewMatrix * vec4(position, 1.);
         mv.z += 0.6; // clear of the beam it hangs on
         gl_Position = projectionMatrix * mv;
-        gl_PointSize = clamp(1100. / max(-mv.z, 1.), 5., 64.);
+        gl_PointSize = clamp(2380. / max(-mv.z, 1.), 6., 86.) * clamp(uRes.y / 720., .42, 1.);
         vTint = tint.rgb * mix(1., 0.12 + 0.88 * smoothstep(0.2, 0.8, sin(uTime * 2.6)), step(0.5, tint.a) * step(tint.a, 1.5)) * mix(1., uCrew, step(1.5, tint.a));
       }`,
     fragmentShader: /* glsl */ `
@@ -426,7 +561,7 @@ export function lampModel(time, crew) {
       void main() {
         float r = length(gl_PointCoord - 0.5) * 2.;
         float glow = max(0., 1. - r);
-        gl_FragColor = vec4(vTint * (0.55 * glow * glow + smoothstep(0.24, 0.1, r)), 1.);
+        gl_FragColor = vec4(vTint * (.41 * glow * glow * glow + 1.65 * (1. - smoothstep(.048, .164, r))), 1.);
         #include <colorspace_fragment>
       }`,
   }));

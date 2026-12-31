@@ -46,6 +46,42 @@ try {
   await page.waitForFunction(() => window.__app.audio.ready);
   assert.equal(await page.evaluate(() => window.__app.audio.ctx.state), 'running');
   await click('#sound-btn');
+  // The desktop desk is picked in world space. The same actions are also
+  // available on big touch targets on a narrow phone.
+  await click('#launch-rocket');
+  await advance(.1);
+  const tapDesk = async (x,y,z) => {
+    const point = await page.evaluate(([x,y,z]) => {
+      const { camera, world, THREE } = window.__app;
+      const p = world.launch.console.screen.localToWorld(new THREE.Vector3(x,y,z)).project(camera);
+      return [(1+p.x)*innerWidth/2, (1-p.y)*innerHeight/2];
+    }, [x,y,z]);
+    await page.touchscreen.tap(...point);
+    await advance(.1);
+  };
+  await tapDesk(-.546, .14, .045);
+  assert.equal(await page.evaluate(() => window.__app.world.launch.payload), 0);
+  await tapDesk(.21, -.17, .009);
+  assert.equal(await page.evaluate(() => window.__app.world.launch.onboard), true);
+  await page.setViewportSize({ width: 375, height: 770 });
+  await click('#payloads button:last-child');
+  await advance(.1);
+  assert.equal(await page.evaluate(() => window.__app.world.launch.payload), 2);
+  await click('#view button:nth-child(4)');
+  await advance(.1);
+  assert.equal(await page.evaluate(() => window.__app.world.launch.spot.id), 'ridge');
+  await click('#launch-rocket');
+  await advance(.1);
+  assert.equal(await page.locator('#payloads').isVisible(), false);
+  await click('#launch-rocket');
+  await advance(.1);
+  assert.equal(await page.evaluate(() => window.__app.world.launch.guardUp), true);
+  await click('#launch-rocket');
+  await advance(.1);
+  assert.equal(await page.evaluate(() => window.__app.world.launch.state), 'ready');
+  await click('#leave-pad');
+  await page.setViewportSize({ width: 720, height: 450 });
+  await advance(.1);
   await click('#choices button:nth-child(5)');
   await page.keyboard.press('l');
   await page.touchscreen.tap(390, 119);

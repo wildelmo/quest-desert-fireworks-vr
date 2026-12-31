@@ -1,7 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { stepAscent, startReturn, stepReturn, SEPARATION, CATCH_Y } from '../src/launch-flight.js';
+import { landingMark } from '../src/flight-panel.js';
 import { mulberry32 } from '../src/utils.js';
+
+test('the radar stays aligned with the stick through a view change and zooms in on approach', () => {
+  assert.deepEqual(landingMark({ x: 0, z: 0 }, 0), { x: 0, y: 0, distance: 0 });
+  const west = landingMark({ x: -7, z: 0 }, 0);
+  assert.equal(west.x, -0.5);
+  const turned = landingMark({ x: -7, z: 0 }, Math.PI / 2);
+  assert.ok(Math.abs(turned.x) < 1e-9);
+  assert.equal(turned.y, -0.5);
+  const far = landingMark({ x: 60, z: -80 }, 0);
+  assert.equal(far.distance, 100);
+  assert.equal(Math.hypot(far.x, far.y), 1);
+});
 
 const fly = (hz, pilot, seed = 1) => {
   const s = startReturn(mulberry32(seed));

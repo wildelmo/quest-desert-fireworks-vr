@@ -36,3 +36,7 @@
   profile looking east from the Aravaipa Valley in Arizona. The scene
   exaggerates elevation and brings the dome forward. No reference photographs
   are included in the game.
+- `limb.webp` is an original Earth panorama made with OpenAI ImageGen for
+  Stardust 07. The 2172 × 724 source was compressed to WebP using FFmpeg.
+  The game wraps it around the flight deck as the climb clears the desert.
+  The cabin, wing, instruments, stars and payloads are rendered separately.

@@ -8,10 +8,10 @@ import { fbm2, valueNoise2, smoothstep, mulberry32 } from './utils.js';
 export const TERRAIN_SIZE = 700;
 // Retain the existing vertex spacing around camp and the shoreline. Far
 // dunes cover much less of each eye, so widen grid spacing toward the edge.
-const SEGMENTS = 112;
+const SEGMENTS = 104;
 function gridCoordinate(n) {
   const u = n / (TERRAIN_SIZE / 2);
-  return n * (0.61 + 0.39 * u * u);
+  return n * (0.57 + 0.43 * u * u);
 }
 
 // The launch pad stands on a level berm, so you can walk right up to it.
@@ -19,7 +19,16 @@ export const PAD_X = 149, PAD_Z = -9, PAD_FLAT = 66;
 
 export function terrainHeight(x, z) {
   const pad = Math.hypot(x - PAD_X, z - PAD_Z);
-  return dunes(x, z) * (pad < 104 ? smoothstep(PAD_FLAT, 104, pad) : 1);
+  const h = dunes(x, z) * (pad < 104 ? smoothstep(PAD_FLAT, 104, pad) : 1);
+  // Preserve a clear view across the water to the flame trench.
+  if (x > 37 && x < 142 && z > -55 && z < 35) {
+    const channel = smoothstep(37, 60, x) * (1 - smoothstep(14, 38, Math.abs(z + 12)));
+    return h * (1 - channel);
+  }
+  // A level crest for the tracking station and the ridge overlook.
+  if (z > -86 || x < -20 || x > 125) return h;
+  const r = Math.hypot((x - 47) / 60, (z + 129) / 43);
+  return r < 1 ? h + (26 - h) * (1 - smoothstep(.62, 1, r)) : h;
 }
 
 function dunes(x, z) {
