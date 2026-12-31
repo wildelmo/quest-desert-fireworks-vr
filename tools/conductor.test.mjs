@@ -39,10 +39,10 @@ function setup() {
   return { director, step, shots, world };
 }
 
-function impact({ pad, dir, flightT, speed }) {
-  const k = (1 - Math.exp(-0.35 * flightT)) / 0.35;
+function impact({ pad, dir, flightT, speed, drag, gravity }) {
+  const k = (1 - Math.exp(-drag * flightT)) / drag;
   const result = pad.clone().addScaledVector(dir.clone().normalize(), speed * k);
-  result.y -= (9.81 * 0.9 * (flightT - k)) / 0.35;
+  result.y -= (9.81 * gravity * (flightT - k)) / drag;
   return result;
 }
 
@@ -62,8 +62,14 @@ test('each hand has a separate cooldown and sweeps use smaller shells', () => {
   step(0.35);
   assert.equal(director.launch(eye, aim, 'left', true), true);
   assert.ok(shots[2].size < shots[0].size);
-  assert.equal(typeof shots[0].onBurst, 'function');
+  assert.equal(shots[0].echo.compact, false);
+  assert.equal(shots[1].echo.compact, false);
+  assert.equal(shots[2].echo.compact, true);
   assert.equal(shots[2].onBurst, undefined);
+  director.index = 1;
+  step(2);
+  director.launch(eye, aim, 'left');
+  assert.equal(typeof shots[3].onBurst, 'function');
 });
 
 test('loop retains world positions, spacing and effects across repeats and live launches', () => {

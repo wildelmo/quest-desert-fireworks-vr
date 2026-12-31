@@ -1,4 +1,4 @@
-// Across the lake stands a launch pad. A console at camp starts the countdown.
+// Beyond the east shore stands a launch pad. A console at camp starts the countdown.
 // About ninety seconds later the booster comes home and the tower catches it,
 // unless you take the stick.
 import * as THREE from 'three';

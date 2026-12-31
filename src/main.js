@@ -10,6 +10,7 @@ import { FireworksSystem } from './fireworks.js';
 import { createWorld } from './world.js';
 import { Interactions, XRHand, DesktopControls } from './input.js';
 import { WIND } from './wind.js';
+import { clearArch } from './echo-shore.js';
 import { randRange, randPick, clamp } from './utils.js';
 import { Conductor, setupStage } from './conductor.js';
 import { titleScene } from './title.js';
@@ -166,6 +167,7 @@ function resetView() {
 function attractStart() {
   if (!attract.enabled) return;
   for (const ball of world.starDrop.balls) world.starDrop.reset(ball);
+  world.starDrop.skipReady = 0;
   stage.leave();
   overlay.classList.remove('hidden');
   overlay.inert = false;
@@ -365,6 +367,7 @@ renderer.setAnimationLoop((timestamp) => {
   camera.getWorldPosition(_headWorld);
   world.launch.ride(dt);
   world.launch.hold(player, _headWorld);
+  clearArch(_headWorld.x, _headWorld.z, player);
   const targetY = world.launch.floorAt(_headWorld.x, _headWorld.z) + interactions.floorOffset;
   let dy = (targetY - player.position.y) * Math.min(1, dt * 12);
   if (Math.abs(targetY - player.position.y) < 2) {

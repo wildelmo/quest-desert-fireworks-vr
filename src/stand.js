@@ -320,9 +320,10 @@ export function buildStand(scene) {
   post(ash, 1.09, 0.682, 0.39, 0.046, 0.009);
   const torchHome = rack.localToWorld(new THREE.Vector3(1.09, 0.683, 0.39));
   const pole = 1.97;
-  post(ash, pole, 1.024, 0.69, 0.027, 2.06);
-  for (const y of [0.08, 0.83, 1.48, 1.94, 2.05]) post(brass, pole, y, 0.69, 0.043, 0.056);
-  bead(bulb, pole, 2.113, 0.69, 0.059);
+  // Keep the exit within reach, below the line of sight to the lake.
+  post(ash, pole, 0.51, 0.69, 0.022, 1.02);
+  for (const y of [0.08, 0.41, 0.61, 0.94, 1.02]) post(brass, pole, y, 0.69, 0.034, 0.044);
+  bead(bulb, pole, 1.071, 0.69, 0.043);
   const flagArt = print(768, 384, (g, w, h) => {
     g.fillStyle = '#d01231';
     g.fillRect(0, 0, w, h);
@@ -332,8 +333,8 @@ export function buildStand(scene) {
     g.fillStyle = '#fff7dc';
     lettering(g, 'EXIT', 340, 204, 210, 510);
   });
-  const cloth = new THREE.PlaneGeometry(0.75, 0.399, 28, 4);
-  const board = mesh(rack, cloth, signMaterial(flagArt, 1.28), pole + 0.2, 1.71, 1.01);
+  const cloth = new THREE.PlaneGeometry(0.58, 0.31, 22, 4);
+  const board = mesh(rack, cloth, signMaterial(flagArt, 1.28), pole + 0.154, 0.79, 0.94);
   board.name = 'Exit flag';
   board.rotation.y = -1.03;
   board.material.side = THREE.DoubleSide;
@@ -358,7 +359,7 @@ export function buildStand(scene) {
       const y = rest[3 * i + 1];
       v.setXYZ(
         i,
-        rest[3 * i] - Math.max(0, 1 - Math.abs(y) * 5) * 0.127 * Math.pow(u, 8),
+        rest[3 * i] - Math.max(0, 1 - Math.abs(y) * 6.45) * 0.098 * Math.pow(u, 8),
         y + u * (0.021 * Math.sin(f) - 0.038),
         u * (0.048 * Math.sin(f + 2 * y) + 0.013 * Math.sin(2 * f))
       );

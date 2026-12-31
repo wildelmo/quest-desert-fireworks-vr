@@ -7,9 +7,9 @@ import { terrainHeight } from './terrain.js';
 // A cue can contain a second, delayed break. Keeping these recipes in the
 // scene (not the UI) lets the two controllers and the desktop share them.
 export const EFFECTS = [
-  { name: 'Crown', pattern: 'chrys', a: 0xffa532, b: 0xffefb4, size: 1.12, heart: 'strobe' },
+  { name: 'Crown', echo: 'crown', pattern: 'chrys', a: 0xffb843, b: 0x26ffdd, size: 1.12, heart: 'strobe' },
   { name: 'Bloom', pattern: 'dahlia', a: 0xff1140, b: 0xff91b6, size: 1.02, heart: 'ring' },
-  { name: 'Orbit', pattern: 'saturn', a: 0x1ceccb, b: 0x66aaff, size: 0.88, heart: 'peony' },
+  { name: 'Orbit', echo: 'orbit', pattern: 'saturn', a: 0xff2863, b: 0x28b5ff, size: 0.88, heart: 'peony' },
   { name: 'Willow', pattern: 'willow', a: 0xb06aff, b: 0xf8acff, size: 1.19, heart: 'leaves' },
   { name: 'Frost', pattern: 'corona', a: 0x358aff, b: 0x81e8ff, size: 0.95, heart: 'crackle' },
   { name: 'Cascade', pattern: 'kamuro', a: 0xffc255, b: 0xfff4d5, size: 1.24, heart: 'thousandbloom' },
@@ -97,17 +97,26 @@ export class Conductor {
     const pad = origin.clone().lerp(goal, 0.7);
     pad.y = terrainHeight(pad.x, pad.z) + 0.22;
     goal.y = Math.max(pad.y + (drawing ? 5 : 15), goal.y);
-    const flightT = 0.88 + clamp((goal.y - pad.y) / 120, 0, 0.65);
-    const k = (1 - Math.exp(-0.35 * flightT)) / 0.35;
-    const velocity = goal.clone().sub(pad);
-    velocity.y += (9.81 * 0.9 * (flightT - k)) / 0.35;
-    velocity.divideScalar(k);
     // A sustained sweep interleaves smaller, shorter-lived shells. Bound
     // both player hands independently and leave room for the main show.
-    const small = repeat || elapsed < cooldown || this.world.show.running || this.mode === 'playing';
+    // Rapid taps need the same protection as held triggers while a
+    // Crown or Orbit still has its delayed second break pending.
+    const small = repeat || elapsed < cooldown || this.world.show.running || this.mode === 'playing' ||
+      (!drawing && !!effect.echo && elapsed < 1.15);
     this.lastLaunch.set(source, fw.time);
     this.shots++;
-    const cue = { pad, velocity, effect, flightT, small, drawing };
+    // The hotter lift spends its energy early, then coasts briefly in the dark.
+    // Freeze the viewpoint for recorded rings, even if the player walks away.
+    const echo = !drawing && effect.echo
+      ? { goal, eye: origin.clone(), orbit: effect.echo === 'orbit', compact: small } : null;
+    const drag = echo ? (echo.orbit ? 1.63 : 1.88) : 0.35;
+    const gravity = echo ? 1 : 0.9;
+    const flightT = echo ? (echo.orbit ? 1.04 : 1.36) : 0.88 + clamp((goal.y - pad.y) / 120, 0, 0.65);
+    const k = -Math.expm1(-drag * flightT) / drag;
+    const velocity = goal.clone().sub(pad);
+    velocity.y += (9.81 * gravity * (flightT - k)) / drag;
+    velocity.divideScalar(k);
+    const cue = { pad, velocity, effect, flightT, small, drawing, echo, drag, gravity };
     if (this.mode === 'recording') {
       cue.time = fw.time - this.start;
       this.cues.push(cue);
@@ -116,10 +125,11 @@ export class Conductor {
     return true;
   }
 
-  fire({ pad, velocity, effect, flightT, small, drawing }) {
+  fire({ pad, velocity, effect, flightT, small, drawing, echo, drag, gravity }) {
     const fw = this.fw;
     const size = effect.size * (small ? 0.58 : 1);
     fw.mortarShot(pad, {
+      echo, drag, gravity,
       dir: velocity,
       speed: velocity.length(),
       flightT,
@@ -131,7 +141,7 @@ export class Conductor {
       sound: small ? 'med' : 'big',
       driftScale: 0.048,
       onBurst:
-        small || drawing
+        small || drawing || echo
           ? undefined
           : (pos) => {
               fw.schedule(0.58, () =>
@@ -388,8 +398,8 @@ export function setupStage(ix, director, enterCamp, exit) {
       camera.rotation.set(0.5, 0, 0);
       return;
     }
-    camera.fov = narrow ? 96 : showing ? 84 : 67;
-    camera.rotation.set(narrow ? 0.46 : showing ? 0.49 : 0.285, 0, 0);
+    camera.fov = narrow ? 96 : showing ? 84 : 70;
+    camera.rotation.set(narrow ? 0.46 : showing ? 0.49 : 0.37, 0, 0);
     camera.updateProjectionMatrix();
     ix.player.position.set(narrow ? 6 : 4, 0, narrow ? 3 : -2.8);
     ix.player.rotation.set(0, -0.025, 0);

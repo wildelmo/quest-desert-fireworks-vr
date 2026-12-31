@@ -15,7 +15,7 @@ function gridCoordinate(n) {
 }
 
 // The launch pad stands on a level berm, so you can walk right up to it.
-export const PAD_X = 105, PAD_Z = -105, PAD_FLAT = 66;
+export const PAD_X = 149, PAD_Z = -9, PAD_FLAT = 66;
 
 export function terrainHeight(x, z) {
   const pad = Math.hypot(x - PAD_X, z - PAD_Z);

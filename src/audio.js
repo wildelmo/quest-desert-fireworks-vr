@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import { clamp } from './utils.js';
 import {
-  renderBoom, renderCrackle, renderWhoosh, renderLift, renderFuseLoop,
+  renderEchoTail, renderBoom, renderCrackle, renderWhoosh, renderLift, renderFuseLoop,
   renderFountainLoop, renderPinwheelLoop, renderShot, renderTorchLoop,
   renderWindLoop, renderThud, renderTick, renderDesertIR,
   renderFirecrackerLoop, renderCrackerPop, renderWaterfallLoop,
@@ -191,6 +191,8 @@ export class AudioEngine {
     variants('klaxon', 1, (s) => renderKlaxon(ctx, s));
     variants('roar', 1, (s) => renderRocketRoar(ctx, s));
     variants('rocketCrackle', 1, (s) => renderRocketCrackle(ctx, s));
+    lib.chase = [renderEchoTail(ctx, true)];
+    lib.fall = [renderEchoTail(ctx, false)];
     this.lib = lib;
 
     if (ctx.state === 'suspended') await ctx.resume();
@@ -473,7 +475,7 @@ export class AudioEngine {
       voice.stop = stop;
       const alive = () => !voice.stopping && this._voices.has(voice);
       const handle = {
-        source: src, gainNode: gain, panner, stop,
+        source: src, gainNode: gain, panner, stop, when: voice.when,
         get ended() { return !alive(); },
         setPosition: (p) => {
           if (!alive() || !panner || !finitePosition(p)) return;

@@ -669,8 +669,12 @@ export class XRHand {
         return;
       }
       if (!this.held) this._gripEdge(true,true);
-      else if (this.held.orb && this._ray() && this.ix.world.starDrop.aimed(this.aim.ray)) {
-        this.ix.release(this.held, true);
+      else if (this.held.orb && this._ray()) {
+        const drop = this.ix.world.starDrop;
+        const cup = drop.aimed(this.aim.ray);
+        const skip = !cup && drop.skipAim(this.aim.ray);
+        if (!cup && !skip) return;
+        this.ix.release(this.held, cup, skip);
         this.held = null;
         this.triggerHeld = false;
       } else if (this._gripDown && this._ray() && placeable(this.held)) {
@@ -915,7 +919,7 @@ export class XRHand {
     const teleport = right && this.ix.teleport.active ? this.ix.teleport : null;
     const cue = teleport ? (!teleport.valid ? 'Choose another spot' : teleport.pinned ? 'Point to face' : 'Twist to turn') :
       this.pen.active ? 'Skywriting' :
-      this.held?.orb ? (this.overCup ? 'Release to launch' : this.held.design.name + ' · Drop') :
+      this.held?.orb ? (this.overCup ? 'Release to launch' : this.held.design.name + ' · Toss') :
       this._overHandle ? this._overHandle.cue :
       this._overSpot ? SPOT_NAMES[this._overSpot] : this._overExit ? 'EXIT' : placeable(this.held) ? this.held.design.name : focus ? actionFor(focus) : null;
     if (this._displayIndex !== director.index || this._displayMode !== director.mode || this._lastCue !== cue || this._row !== row) {
@@ -949,7 +953,7 @@ export class XRHand {
       const action = director.mode === 'idle' ? 'Record' : director.mode === 'recording' ? 'Loop' : 'Stop';
       const label = teleport ? (teleport.valid ? (teleport.pinned ? 'Release stick to go' : 'Grip pins • Release to go') : 'Trigger cancels') :
         this.pen.active ? 'Release to fire • Trigger cancels' :
-        this.held?.orb ? (this.overCup ? 'Star Drop' : 'Drop into glowing ring') :
+        this.held?.orb ? (this.overCup ? 'Star Drop' : 'Cup or lake • Trigger to toss') :
         this._overSpot ? 'Trigger to go there' :
         this._overExit ? 'Trigger to leave' :
         placeable(this.held) ? 'Aim down • Trigger to plant' :
@@ -1408,14 +1412,17 @@ export class DesktopControls {
       return;
     }
     if (this.held?.orb) {
-      if (this.ix.world.starDrop.aimed(this.raycaster.ray)) {
+      const drop = this.ix.world.starDrop;
+      const cup = drop.aimed(this.raycaster.ray);
+      const skip = !cup && drop.skipAim(this.raycaster.ray);
+      if (cup || skip) {
         const item = this.held;
-        this.ix.release(item, true);
-        this.held = null;
         this.follow = {
-          item, until: this.ix.fireworks.time + 6.4,
+          item, skip: !cup, until: this.ix.fireworks.time + (cup ? 6.4 : 7.5),
           yaw: this.yaw, pitch: this.pitch, atStand: this.atStand,
         };
+        if (this.ix.release(item, cup, skip) === 'air') this.follow = null;
+        this.held = null;
       } else this.toggleGrab();
       return;
     }
@@ -1509,7 +1516,7 @@ export class DesktopControls {
         const k = 1 - Math.exp(-dt * 4.8);
         const turn = (returning ? yaw : Math.atan2(-dir.x, -dir.z)) - this.yaw;
         this.yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * k;
-        this.pitch += ((returning ? pitch : 0.64) - this.pitch) * k;
+        this.pitch += ((returning ? pitch : this.follow.skip ? (remaining > 4.6 ? 0.08 : 0.33) : 0.64) - this.pitch) * k;
       } else if (item.state === 'active' && ix.fireworks.items.has(item)) {
         this.atStand = false;
         // Desktop spectator only. The headset always stays under head tracking.
@@ -1547,7 +1554,7 @@ export class DesktopControls {
     let msg = 'Choose a firework · Drag to look around';
     if (hit?.exit) msg = 'Exit to menu';
     else if (hit?.travel) msg = 'Go to: ' + SPOT_NAMES[hit.travel];
-    else if (this.held?.orb) msg = this.held.design.name + ' · Tap the glowing cup to launch';
+    else if (this.held?.orb) msg = this.held.design.name + ' · Tap the cup to launch or the lake to skip';
     else if (this.held?.isTorch) msg = 'Torch · Touch a fuse or tap a firework';
     else if (this.held?.beltPts) msg = 'Crackers · Tap to toss, then tap to light';
     else if (this.held) msg = this.held.design.name + ' · Tap a gold ring or the sand to plant';

@@ -16,9 +16,9 @@ function createSkyDome(pool) {
     uniforms: {
       // Keep the upper sky close to black. Only the thin layer of dust
       // along the horizon catches the distant camp lights.
-      topColor: { value: new THREE.Color(0x070911) },
-      midColor: { value: new THREE.Color(0x0d1324) },
-      horizonColor: { value: new THREE.Color(0x3b2c47) },
+      topColor: { value: new THREE.Color(0x0a0f1e) },
+      midColor: { value: new THREE.Color(0x172341) },
+      horizonColor: { value: new THREE.Color(0x604968) },
       glowColor: { value: new THREE.Color(0x512836) },
       uMoonDir: { value: MOON_DIR.clone() },
       uEngine: { value: new THREE.Vector4() },
@@ -427,7 +427,7 @@ function moonTexture() {
   return tex;
 }
 
-export const MOON_DIR = new THREE.Vector3(-0.45, 0.62, -0.55).normalize();
+export const MOON_DIR = new THREE.Vector3(-0.72, 0.84, -1).normalize();
 
 // Tiny equirect environment map for image-based lighting: the deep-blue
 // vault, the warm dust glow at the horizon, and a bright moon hotspot.
@@ -598,6 +598,8 @@ function createMountains() {
     };
     const mesh = new THREE.Mesh(geo, mat);
     mesh.frustumCulled = false;
+    mesh.scale.y = 0.72;
+    mat.color.setRGB(1.44, 1.4, 1.68);
     mesh.renderOrder = -7;
     return mesh;
   };

@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from '../lib/BufferGeometryUtils.js';
 import { randRange, randPick, clamp, mulberry32 } from './utils.js';
 import { CELL } from './particles.js';
+import { launchEcho } from './echo.js';
 import { writeBurst } from './skywriting.js';
 import { updateBloom } from './bloom.js';
 import { COLLECTION } from './collection.js';
@@ -267,10 +268,12 @@ class FlashPool {
     // the break itself is nearly white; it cools into the star color
     slot.hot.copy(slot.tail).lerp(FLASH_WHITE, 0.72);
     slot.light.color.copy(slot.hot);
+    slot.generation = (slot.generation ?? 0) + 1;
     slot.peak = intensity;
     slot.dur = dur;
     slot.sink = sink;
     slot.t = age;
+    return slot;
   }
 
   update(dt) {
@@ -2146,6 +2149,7 @@ export class FireworksSystem {
    *          default action — lets the choreography chain follow-ups}
    */
   mortarShot(pos, opts) {
+    if (opts.echo) return launchEcho(this, pos, opts);
     const dir = opts.dir
       ? _v1.copy(opts.dir).normalize()
       : _v1.set(randRange(-1, 1) * (opts.spread ?? 0.1), 1, randRange(-1, 1) * (opts.spread ?? 0.1)).normalize();

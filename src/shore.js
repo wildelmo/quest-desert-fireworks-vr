@@ -12,7 +12,7 @@ export function buildShore(scene, obstacles) {
     c = new THREE.Color();
   function butte(x, z, radius, height, hue) {
     obstacles.push({ x, z, radius: 2.8 * radius });
-    const n = 48,
+    const n = 28,
       prev = [];
     const profile = [
       [-16, 3.3],
@@ -48,17 +48,7 @@ export function buildShore(scene, obstacles) {
   }
   for (const [x, z, r, h] of [
     [-176, -85, 26, 42],
-    [-88, -133, 12, 29],
-    [-83, -120, 10, 26],
-    [-88, -127, 6, 18],
-    [-52, -146, 15, 12],
-    [-33, -140, 5, 16],
-    [-27, -139, 3, 11],
-    [31, -169, 24, 11],
-    [62, -186, 12, 16],
-    [176, -204, 9, 30],
-    [196, -186, 15, 38],
-    [214, -158, 22, 41],
+    [-171, -154, 8, 12],
     [226, -130, 19, 32],
     [232, -97, 16, 24],
   ])
@@ -157,8 +147,8 @@ export function buildShore(scene, obstacles) {
     );
   }
   for (const [x, z, h, angle] of [
-    [-6, -5, 3.6, 0.33],
-    [-4.8, -4.7, 1.6, 0.6],
+    [-8.7, -3.6, 3.6, 0.33],
+    [-7.8, -4.1, 1.6, 0.6],
     [11, -5, 3.1, 0.2],
     [13, -5, 1.65, -0.6],
     [18, -6, 3.4, -0.3],

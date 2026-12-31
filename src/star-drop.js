@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { mergeGeometries } from '../lib/BufferGeometryUtils.js';
 import { print, star, lettering } from './stand.js';
 import { terrainHeight } from './terrain.js';
+import { starSkip } from './echo.js';
+import { ARCH } from './echo-shore.js';
+import { LAKE_Y, onLake } from './playa.js';
 import { clamp, randRange } from './utils.js';
 
 // The three orbs keep their own slots, even when both hands are playing.
@@ -166,7 +169,7 @@ function cabinet(scene) {
     g.fillStyle = '#ffcc6d';
     lettering(g, 'STAR  DROP', 400, 76, 106, 584);
     g.fillStyle = '#fff0cd';
-    lettering(g, 'DROP A BALL TO LAUNCH', 400, 149, 39, 568);
+    lettering(g, 'DROP IN CUP  /  SKIP ON LAKE', 400, 149, 39, 568);
     for (const x of [65, 742]) star(g, x, 95, 38, 8, 0.42);
     g.lineWidth = 13;
     g.beginPath();
@@ -189,6 +192,64 @@ function cabinet(scene) {
   rack.add(ring);
   rack.updateMatrixWorld();
   return { rack, ring };
+}
+
+// The initial heading and strength come from the hand. Once a stone
+// reaches water it bends toward the lit opening. Plan before committing,
+// so a weak toss or a shot into dry ground still falls normally.
+export function skipPath(start, heading) {
+  const speed = Math.hypot(heading.x, heading.z);
+  if (
+    !Number.isFinite(speed + heading.y) ||
+    speed < 2 ||
+    heading.y < -speed * 0.85 ||
+    heading.y > speed * 1.5
+  )
+    return null;
+  const surface = LAKE_Y + 0.05;
+  const dir = new THREE.Vector3(heading.x / speed, 0, heading.z / speed);
+  const first = start.clone().setY(surface);
+  const span = clamp(speed * 0.88 + heading.y * 0.24, 5, 17);
+  first.addScaledVector(dir, span);
+  let distance = span;
+  while (!onLake(first.x, first.z)) {
+    if (distance >= 21) return null;
+    first.addScaledVector(dir, 0.75);
+    distance += 0.75;
+  }
+  const gate = new THREE.Vector3(ARCH.x, surface, ARCH.z);
+  const inbound = gate.clone().sub(first);
+  if (inbound.length() < 15) return null;
+  const reach = Math.min(10, inbound.length() * 0.24);
+  inbound.normalize();
+  // Approach roughly perpendicular to the arch to keep off the pillars.
+  const approach = new THREE.Vector3(-Math.sin(ARCH.yaw), 0, -Math.cos(ARCH.yaw));
+  if (inbound.dot(approach) < 0.48) return null;
+  // Bow across the opening so a throw from the stand reads as three
+  // distinct splashes even when the player is looking down its path.
+  const across = new THREE.Vector3(-inbound.z, 0, inbound.x);
+  const second = first
+    .clone()
+    .addScaledVector(inbound, reach)
+    .addScaledVector(across, reach * 0.63);
+  const third = first
+    .clone()
+    .addScaledVector(inbound, reach * 2.15)
+    .addScaledVector(across, reach * 0.52);
+  if (![second, third].every((p) => onLake(p.x, p.z))) return null;
+  const end = gate.clone().addScaledVector(gate.clone().sub(third).normalize(), 5).setY(8.5);
+  // Fan the replies across the thrower's view and keep them this side
+  // of the arch. The third spark answers first.
+  const view = third.clone().sub(start).setY(0).normalize();
+  const right = new THREE.Vector3(-view.z, 0, view.x);
+  const centers = [1, 0, -1].map((side, i) =>
+    third
+      .clone()
+      .addScaledVector(view, Math.min(14, third.distanceTo(gate) * 0.65))
+      .addScaledVector(right, side * 16)
+      .setY([22, 26, 17][i])
+  );
+  return { path: [start.clone(), first, second, third, end], centers, view };
 }
 
 export class StarDrop {
@@ -219,6 +280,8 @@ export class StarDrop {
       return ball;
     });
     this.shots = 0;
+    this.skips = 0;
+    this.skipReady = 0;
     this.flash = 0;
     this.nextShot = 0;
     this.sparks = 0;
@@ -246,10 +309,30 @@ export class StarDrop {
     );
   }
 
+  // Aim assist for Touch users who prefer a trigger press and for flat
+  // screens. Keep a stationary grip release available for normal drops.
+  skipAim(ray) {
+    if (ray.direction.y > 0.28 || ray.direction.y < -0.48) return null;
+    return tmp.copy(ray.direction).setY(0).normalize().multiplyScalar(12);
+  }
+
   release(ball, player, aimed, velocity) {
     ball.player = player;
     if (aimed || this.over(ball.root.position)) this.load(ball);
     else {
+      const route = velocity && this.skipReady <= 0 && skipPath(ball.root.position, velocity);
+      if (route) {
+        this.skips++;
+        this.skipReady = this.show?.running ? 4.8 : 1.6;
+        starSkip(this.fw, route, ball.design);
+        player?.pulse?.(0.44, 56, 2);
+        player?.followLaunch?.(ball, route.view);
+        ball.state = 'refill';
+        ball.root.visible = false;
+        ball.age = 0;
+        ball.player = null;
+        return;
+      }
       ball.state = 'air';
       ball.age = 0;
       ball.vel.copy(velocity ?? tmp.set(0, 0, 0));
@@ -333,6 +416,7 @@ export class StarDrop {
   }
 
   update(dt, time) {
+    if (this.skipReady > 0) this.skipReady -= dt;
     if (this.flash > 0) this.flash -= dt;
     if (this.nextShot > 0) this.nextShot -= dt;
     let cue;

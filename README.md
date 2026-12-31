@@ -4,13 +4,17 @@ Launch fireworks over a shallow salt lake in the desert. Watch the ripples catch
 of a burst, then listen for the boom to come back off the mesas. This WebXR sandbox
 supports Meta Quest, desktop browsers and touch screens.
 
-![Two gold chrysanthemums and a wave of blue flowers over the lake](docs/overture.jpg)
+![Crown over Echo Arch, with a turquoise center and a reflection on the lake](docs/echo-arch.jpg)
 
 ## Take the controls
 
 - **Free play** opens on the shore. Click or tap the sky to place a burst. Hold and
   sweep to draw a line of smaller shells. Pick Crown, Bloom, Orbit, Willow, Frost or
   Cascade from the tray or use **1–6**. **Space** fires at the center.
+  Try a single **Crown** for a falling gold canopy with a delayed turquoise core.
+  **Orbit** sends two blue chasers around a pink globe. Rapid taps and held
+  triggers fire compact versions of both effects. Listen for the lift
+  to fade before the break and a second report after the center lights up.
 - **Record loop** captures up to 20 seconds of launches. Press it again to play
   the sequence on repeat and improvise over it. The next press clears the take.
   **L** on a keyboard or **Y** on Quest does the same thing. Cues remember where
@@ -38,7 +42,7 @@ The display includes bright flashes and loud reports. Start with a low headphone
 
 ![The rocket lifting off, seen from the bunker](docs/launch.jpg)
 
-Across the lake, a chrome rocket stands 120 meters tall beside its tower. Point at the
+East of camp, a chrome rocket stands 120 meters tall beside its tower. Point at the
 launch console's screen to pick where you watch from. The console travels with you.
 
 - **Rocket** puts you at its feet, looking straight up. Visit, but don't stay.
@@ -105,7 +109,7 @@ The show and quick-launch mode still use the full library of patterns.
 | **Finale** | A 16-shot barrage |
 | **Crackers** | A red coil that unrolls in your hand. Tap to toss it and tap again to light it. |
 
-## Star Drop
+## Star Drop and Star Skipping
 
 Look to the right of the **EXIT** flag. Pick one of the three balls and watch the
 rim light up in that color. Each ball returns to its seat after a launch or miss.
@@ -116,7 +120,13 @@ rim light up in that color. Each ball returns to its seat after a launch or miss
 - On **desktop or touch**, tap a ball and then the cup. The camera follows the
   burst and eases back to your previous view. Drag to take control at any point.
 
-**Cherry** opens into a red and amber dahlia with a heart inside. **Lagoon** sends
+For **Star Skipping**, throw a ball low across the water. It skips three times,
+curves through Echo Arch, then fires a volley from the splash points in reverse.
+The color of the ball sets the first two bursts. For a seated throw, hold Grip,
+aim toward the lake and press the trigger. On desktop or touch, tap a ball and
+then the water. Give the ripples a moment before throwing another.
+
+In the cup, **Cherry** opens into a red and amber dahlia with a heart inside. **Lagoon** sends
 out a wave of blue and turquoise flowers around a ringed planet. **Prism** fans
 out eight colors around a color-changing center. During the big show, Star Drop
 uses smaller bursts and skips the secondary effect to leave room for the display.
@@ -253,6 +263,9 @@ To audition any recipe without a headset: `node tools/render-sounds.mjs out whoo
 - A second draw call draws up to 3,072 continuous trails (`src/trails.js`). Each eye
   projects the last stretch of a star's trajectory onto a tapered strip. The vertex shader
   evaluates the same drag and gravity as the moving core, so trails follow head turns.
+- Echo Arch is a textured 3D span with two solid footings. It shares one batch
+  with the far shore. The ridge, pines and silver dome share another.
+  Both respond to a combined tint from the existing flash lights.
 - The salt lake (`src/playa.js`) shades the reflection of each burst light against
   three layers of moving ripples. The sky, smoke and water share the light positions
   and colors. The Gaia photograph stays at a fixed exposure during the show.

@@ -127,7 +127,8 @@ try {
     page.evaluate((key) => {
       const { camera, world, interactions, THREE } = window.__app;
       const pos = new THREE.Vector3();
-      if (key === 'cup') pos.copy(world.starDrop.rim);
+      if (key === 'lake') pos.set(-3, 0.1, -16);
+      else if (key === 'cup') pos.copy(world.starDrop.rim);
       else if (String(key).startsWith('ball')) pos.copy(world.starDrop.balls[Number(key.at(-1))].home);
       else if (key === 'exit') world.exitBoard.getWorldPosition(pos);
       else if (key === 'planted') {
@@ -162,6 +163,16 @@ try {
     await advance(3.5);
     assert.ok(await page.evaluate(() => window.__app.world.starDrop.balls.every(b=>b.root.visible && b.state==='idle')));
   };
+  // From the normal Sandbox view, a second tap over the water throws the
+  // selected ball. The camera comes back and the cup remains usable.
+  await page.touchscreen.tap(...await aim('ball1'));
+  await advance(0.1);
+  await page.touchscreen.tap(...await aim('lake'));
+  await advance(1);
+  assert.equal(await page.evaluate(() => window.__app.world.starDrop.skips), 1);
+  assert.equal(await page.evaluate(() => window.__app.interactions.desktop.held), null);
+  await advance(7);
+  assert.ok(await page.evaluate(() => window.__app.interactions.desktop.atStand));
   // The wider fins and Saturn hoop must leave each neighboring piece selectable.
   for (const name of ['rocketSmall', 'rocketMed', 'rocketGrand', 'rocketLarge', 'pinwheel']) {
     await page.mouse.move(...(await aim(name)));

@@ -1393,3 +1393,42 @@ export function renderKlaxon(ctx) {
   normalize([ch], 0.6);
   return toBuffer(ctx, [ch], sr);
 }
+
+// Replace the generic trailing sizzle with one precomputed voice for each recipe.
+// Clumps of tiny filtered snaps hang behind the crown, two racing swishes follow Orbit.
+export function renderEchoTail(ctx, orbit) {
+  const sr = ctx.sampleRate,
+    TAU = 2 * Math.PI;
+  const rng = mulberry32(orbit ? 717 : 922);
+  const buf = ctx.createBuffer(1, Math.floor(sr * (orbit ? 2.45 : 4.1)), sr);
+  const x = buf.getChannelData(0);
+  const hiss = (t, tau, amp, freq) => {
+    let a = 0,
+      b = 0;
+    const j = Math.floor(t * sr),
+      lo = 1 - Math.exp((-TAU * freq) / sr),
+      hi = 1 - Math.exp((-TAU * freq * 0.22) / sr);
+    for (let n = 0; n < tau * sr * 6 && j + n < x.length; n++) {
+      const u = rng() * 2 - 1;
+      a += lo * (u - a);
+      b += hi * (u - b);
+      x[j + n] += (a - b) * amp * Math.exp(-n / (tau * sr)) * Math.min(1, (n + 1) / 7);
+    }
+  };
+  for (let i = 0; i < (orbit ? 450 : 1150); i++) {
+    const k = rng(),
+      t = orbit ? 0.08 + 0.9 * k : 0.08 + 3.7 * k;
+    const accent = orbit ? Math.pow(Math.sin(Math.PI * k), 1.2) : 0.17 + 0.76 * Math.sin(3.3 * k) ** 2;
+    hiss(t, 0.001 + rng() ** 3 * 0.013, (0.12 + rng() ** 4) * accent, 1400 + rng() * 5900);
+  }
+  if (orbit) {
+    for (let i = 0; i < 760; i++) {
+      const k = i / 760;
+      hiss(k * 0.81, 0.017, 0.1 * Math.sin(Math.PI * k), 1000 + 4200 * k);
+    }
+  }
+  let peak = 0;
+  for (const v of x) peak = Math.max(peak, Math.abs(v));
+  for (let i = 0; i < x.length; i++) x[i] *= 0.86 / peak;
+  return buf;
+}

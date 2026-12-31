@@ -26,3 +26,13 @@
   for landscape and portrait screens. They appear only during startup while
   WebGL loads. The live title, water and fireworks use the same scene as play.
   The Milky Way and lunar imagery visible in game captures are credited above.
+
+- `echo-arch.webp` contains an original sandstone and mesa atlas generated
+  for this project with OpenAI ImageGen. The arch wraps around a 3D mesh in
+  `src/echo-shore.js`. The lake samples the same texture for its reflection.
+- `pinaleno.webp` and the skyline in `src/echo-shore.js` are stylized
+  derivatives of [Mapzen Terrain Tiles](https://registry.opendata.aws/terrain-tiles/)
+  on AWS, accessed December 31, 2026. The relief uses a local elevation
+  profile looking east from the Aravaipa Valley in Arizona. The scene
+  exaggerates elevation and brings the dome forward. No reference photographs
+  are included in the game.

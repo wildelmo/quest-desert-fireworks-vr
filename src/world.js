@@ -10,6 +10,7 @@ import { CONSOLE } from './launch-console.js';
 import * as THREE from 'three';
 import { createTerrain, terrainHeight, terrainNormal, PAD_X, PAD_Z, PAD_FLAT } from './terrain.js';
 import { buildShore } from './shore.js';
+import { buildEchoShore } from './echo-shore.js';
 import { createPlaya } from './playa.js';
 import { createSky, createNightEnvMap, MOON_DIR } from './sky.js';
 import { FinaleShow } from './show.js';
@@ -1313,7 +1314,9 @@ export function createWorld(scene, fireworks, pool, audio) {
 
   // -- terrain & sky --
   scene.add(createTerrain());
-  const lake = createPlaya(scene, pool);
+  const landingObstacles = [];
+  const shore = buildEchoShore(scene, landingObstacles);
+  const lake = createPlaya(scene, pool, shore);
   const sky = createSky(scene, pool);
 
   // fog derives FROM the dome: far terrain and the mesas dissolve into the
@@ -1328,7 +1331,6 @@ export function createWorld(scene, fireworks, pool, audio) {
 
   // Static footprints keep destinations clear of props without raycasting
   // the individual triangles of every instanced boulder on each XR frame.
-  const landingObstacles = [];
   buildRockField(scene, decals, landingObstacles);
   buildMesas(scene);
   buildShore(scene, landingObstacles);
@@ -1494,6 +1496,20 @@ export function createWorld(scene, fireworks, pool, audio) {
       // brightens and tints toward the shell color, so distant dunes and the
       // campsite flicker with each detonation
       const pulse = fireworks.ambientPulse;
+      // Share one bounded wash between the rock, the silver dome and its
+      // reflection. The source lights are pooled and already drive the smoke.
+      const wash = shore.wash.value;
+      wash.copy(pulse.color).multiplyScalar(pulse.energy * 0.32);
+      for (const { light } of fireworks.flashes.lights) {
+        if (light.intensity <= 0) continue;
+        const k = Math.min(1.55, light.intensity / 2700);
+        wash.r += k * light.color.r;
+        wash.g += k * light.color.g;
+        wash.b += k * light.color.b;
+      }
+      wash.r = Math.min(1.92, wash.r);
+      wash.g = Math.min(1.92, wash.g);
+      wash.b = Math.min(1.92, wash.b);
       const e = Math.min(pulse.energy, 2.6);
       hemi.intensity = HEMI_INTENSITY * (1 + e * 1.05);
       hemi.color.copy(HEMI_SKY).lerp(pulse.color, Math.min(0.65, e * 0.45));

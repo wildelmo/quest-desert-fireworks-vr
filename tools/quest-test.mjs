@@ -143,6 +143,18 @@ try {
     await moveGrip(origin);
     for(let i=0;i<110 && drop.shots<2;i++) await step();
     checks.pair = drop.shots === 2 && !r.held;
+    // Aim the third orb at open water with Grip held. The trigger
+    // should throw it immediately and leave the cup score alone.
+    const prism = drop.balls[2];
+    await lookAt(prism.home);
+    await button(right, 1, 1);
+    await step();
+    checks.thirdBall = r.held === prism;
+    await lookAt(new THREE.Vector3(-3, 0.1, -17));
+    await select();
+    await button(right, 1, 0);
+    await step();
+    checks.starSkip = !r.held && drop.skips === 1 && drop.shots === 2;
     console.log('Star Drop', JSON.stringify(checks));
     // The launch console: point at the stick with the screen right behind it
     const { launch } = world, desk = launch.console;
