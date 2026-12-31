@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Color, Vector3 } from 'three';
 import { Conductor } from '../src/conductor.js';
-import { launchEcho, starSkip } from '../src/echo.js';
-import { ARCH, clearArch } from '../src/echo-shore.js';
+import { starSkip } from '../src/echo.js';
+import { FireworksSystem } from '../src/fireworks.js';
+import { terrainHeight } from '../src/terrain.js';
+import { ARCH, clearArch, traceArch } from '../src/echo-shore.js';
 import { onLake } from '../src/playa.js';
 import { skipPath } from '../src/star-drop.js';
 
@@ -15,8 +17,10 @@ function rig() {
   const count = { points: 0, ribbons: 0 };
   const fw = {
     time: 0,
-    mortarShot(p, opts) {
-      launchEcho(this, p, opts);
+    groundHeight: terrainHeight,
+    utilFlashes: { flash() {} },
+    burst(p) {
+      calls.push({ name: 'burst', p: p.clone(), time: this.time });
     },
     schedule(delay, fn) {
       events.push({ at: this.time + delay, fn });
@@ -29,7 +33,7 @@ function rig() {
         for (let i = 0; i < n; ++i) fill(i);
       },
       set(...args) {
-        assert.ok(args.every(Number.isFinite));
+        assert.ok(args.every((v, i) => Number.isFinite(v) || (i === 16 && v === undefined)));
         count.points++;
       },
       trails: {
@@ -48,6 +52,7 @@ function rig() {
       },
     },
   };
+  Object.setPrototypeOf(fw, FireworksSystem.prototype);
   function drain() {
     while (events.length) {
       events.sort((a, b) => b.at - a.at);
@@ -127,4 +132,79 @@ test('rapid two-hand volleys keep launching without exhausting the point pool', 
   assert.equal(calls.filter((c) => c.name === 'lift').length, 92);
   assert.equal(calls.filter((c) => c.name === 'boomBig').length, 2);
   assert.ok(count.points < 85000);
+});
+
+function local(u, y, depth) {
+  const c = Math.cos(ARCH.yaw), s = Math.sin(ARCH.yaw);
+  return new Vector3(ARCH.x + c*u + s*depth, y, ARCH.z - s*u + c*depth);
+}
+
+test('continuous rock sweeps resolve both faces, the western shelves and the roof but leave the opening clear', () => {
+  for (const [x, h] of [[-52, 1], [-37, 10], [-18, 18], [0, 31], [20, 11]]) {
+    const front = local(x, h, 50), rear = local(x, h, -50);
+    const entry = traceArch(front, rear), exit = traceArch(rear, front);
+    assert.ok(entry && exit);
+    assert.ok(entry.fraction < 0.5 && exit.fraction < 0.5);
+    assert.ok(entry.normal.dot(front.clone().sub(rear)) > 0);
+    assert.ok(exit.normal.dot(rear.clone().sub(front)) > 0);
+    assert.ok(entry.point.distanceTo(front.clone().lerp(rear, entry.fraction)) < 1e-6);
+  }
+  const top = local(0, 65, 0), bottom = local(0, 1, 0);
+  assert.ok(traceArch(bottom, top).normal.y < 0);
+  assert.ok(traceArch(top, bottom).normal.y > 0);
+  assert.equal(traceArch(local(0, 4, 45), local(0, 4, -45)), null);
+  assert.equal(traceArch(bottom, bottom), null);
+  assert.equal(traceArch(local(0, 51, 50), local(0, 51, -50)), null);
+  const player = { position: local(-49, 1.6, 1) };
+  assert.equal(clearArch(player.position.x, player.position.z, player), false);
+  assert.ok(clearArch(player.position.x, player.position.z));
+});
+
+test('shallow and square impacts shed energy and redirect the shell away from the rock', () => {
+  const { fw } = rig();
+  for (const direction of [new Vector3(0, -18, 0), new Vector3(30, -3, 1)]) {
+    const impact = { point: new Vector3(), normal: new Vector3(0, 1, 0) };
+    const speed = direction.length();
+    fw._rockBounce(impact, direction, new Color(0xffffff));
+    assert.ok(impact.point.y > 0 && direction.y > 0 && direction.length() < speed);
+  }
+});
+
+test('all six aimed shells bounce at the picked face and keep their fuse, including a loop replay', () => {
+  for (let i = 0; i < 6; i++) {
+    for (const target of [local(-24, 15, 0), local(0, 32, 0), local(21, 12, 0)]) {
+      const { fw, calls, drain } = rig();
+      const director = new Conductor(fw, { show: { running: false }, detonator: {} });
+      director.index = i;
+      const eye = new Vector3(0, 1.65, 0);
+      const hit = traceArch(eye, target);
+      director.toggleLoop();
+      director.launch(eye, target.clone().sub(eye).normalize(), 'left');
+      const cue = director.cues[0];
+      const original = cue.velocity.clone();
+      assert.ok(clearArch(cue.pad.x, cue.pad.z));
+      for (let play = 0; play < 2; play++) {
+        const start = fw.time;
+        if (play) director.fire(cue);
+        drain();
+        const thud = calls.find(c => c.name === 'thud');
+        const burst = calls.find(c => c.name === 'boomBig' || c.name === 'burst');
+        assert.ok(thud && thud.p.distanceTo(hit.point) < 0.15);
+        assert.ok(burst && burst.p.distanceTo(hit.point) > 1);
+        assert.ok(Math.abs(burst.time - start - cue.flightT) < 1e-6);
+        assert.deepEqual(cue.velocity, original);
+        calls.length = 0;
+      }
+    }
+  }
+});
+
+test('a low shot aimed through the opening clears the far side', () => {
+  const { fw, calls, drain } = rig();
+  const director = new Conductor(fw, { show: { running: false } });
+  const eye = new Vector3(0, 1.65, 0);
+  director.launch(eye, local(0, 8, 0).sub(eye).normalize(), 'right');
+  drain();
+  assert.ok(!calls.some(c => c.name === 'thud'));
+  assert.ok(calls.find(c => c.name === 'boomBig').p.z < ARCH.z);
 });

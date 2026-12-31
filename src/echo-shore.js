@@ -2,20 +2,31 @@ import * as THREE from 'three';
 import { mergeGeometries } from '../lib/BufferGeometryUtils.js';
 import { mulberry32, smoothstep } from './utils.js';
 
-// The arch is a closed loop of cross-sections with two buried ends. Each pair
-// traces corresponding points on the outside and inside of the sandstone in
-// the 2172 x 724 atlas. The back, soffit and rim all have physical depth.
+// Cross sections run up the western bank, over the span and down to the
+// water. First four columns trace the two edges in the atlas. Depth and
+// westward reach are in metres, independent of the crop of the artwork.
 const sections = [
-  [19, 637, 333, 637, 11],
-  [18, 582, 296, 582, 10],
-  [17, 525, 262, 520, 9],
-  [18, 473, 238, 465, 8],
-  [18, 394, 229, 417, 7],
-  [18, 310, 246, 391, 6.8],
-  [18, 236, 267, 369, 6],
-  [18, 128, 293, 349, 5.8],
-  [44, 57, 324, 336, 6],
-  [125, 58, 367, 321, 6.6],
+  [24, 720, 333, 720, 14, 31],
+  [24, 623, 333, 623, 14, 31],
+  [42, 592, 309, 592, 12.7, 24],
+  [27, 569, 287, 569, 11.9, 22],
+  [30, 558, 281, 558, 12.1, 21.7],
+  [27, 542, 270, 542, 11.4, 17.4],
+  [25, 497, 247, 492, 10.1, 15.9],
+  [25, 473, 238, 465, 9.8, 16.5],
+  [23, 461, 237, 458, 9.3, 15.7],
+  [29, 441, 232, 443, 8.3, 11.3],
+  [24, 394, 229, 409, 8.1, 9.8],
+  [24, 365, 236, 399, 8.6, 10.9],
+  [23, 348, 241, 392, 8.3, 10.6],
+  [27, 310, 246, 383, 7.9, 6.2],
+  [24, 261, 267, 365, 7.3, 4.5],
+  [25, 226, 277, 356, 7.5, 5.3],
+  [33, 170, 286, 349, 6.5, 3.8],
+  [46, 128, 293, 344, 6.2, 2.3],
+  [57, 89, 308, 338, 5.9, 0.8],
+  [88, 65, 324, 331, 6],
+  [125, 60, 367, 314, 6.6],
   [189, 61, 409, 305, 7],
   [274, 73, 445, 312, 6.7],
   [348, 106, 488, 331, 6.4],
@@ -28,27 +39,37 @@ const sections = [
   [740, 395, 609, 530, 7.4],
   [775, 470, 605, 549, 7.7],
   [793, 536, 597, 575, 8.4],
-  [827, 637, 585, 637, 9.6],
+  [827, 623, 585, 623, 9.6],
+  [827, 720, 585, 720, 9.6],
 ];
 export const ARCH = { x: -44, z: -57, yaw: 0.52, scale: 0.076 };
 const cs = Math.cos(ARCH.yaw),
   sn = Math.sin(ARCH.yaw);
-const feet = [-18.8, 21.8].map((u, i) => ({
-  x: ARCH.x + cs * u,
-  z: ARCH.z - sn * u,
-  radius: i ? 10.5 : 12.7,
-}));
+// Keep the full opening walkable. The end sections are ellipses in the
+// arch's own coordinate system, with a small clearance for the viewer.
+const feet = [sections[0], sections.at(-1)].map(([ox, , ix, , depth, reach = 0]) => {
+  const a = (ox - 422) * ARCH.scale - reach;
+  const b = (ix - 422) * ARCH.scale;
+  return { center: (a + b) / 2, width: Math.abs(b - a) / 2 + 0.6, depth: depth + 0.8 };
+});
 
-// Use the same two rock footprints for walking, teleport and water contacts.
 export function clearArch(x, z, rig) {
+  const u = cs * (x - ARCH.x) - sn * (z - ARCH.z);
+  const v = sn * (x - ARCH.x) + cs * (z - ARCH.z);
+  if (Math.abs(v) > 15) return true;
   for (const foot of feet) {
-    const dx = x - foot.x,
-      dz = z - foot.z,
-      r = Math.hypot(dx, dz);
-    if (r < foot.radius) {
+    const du = u - foot.center;
+    const r2 = (du / foot.width) ** 2 + (v / foot.depth) ** 2;
+    if (r2 < 1) {
       if (rig) {
-        rig.position.x += (foot.radius - r) * (r ? dx / r : 1);
-        rig.position.z += (foot.radius - r) * (r ? dz / r : 0);
+        // Project along the ellipse normal to let the rig slide around it.
+        const nx = du / foot.width ** 2;
+        const nz = !du && !v ? 1 : v / foot.depth ** 2;
+        const a = (nx / foot.width) ** 2 + (nz / foot.depth) ** 2;
+        const b = nx * du / foot.width ** 2 + nz * v / foot.depth ** 2;
+        const dist = (Math.sqrt(b * b + a * (1.0001 - r2)) - b) / a;
+        rig.position.x += (cs * nx + sn * nz) * dist;
+        rig.position.z += (cs * nz - sn * nx) * dist;
       }
       return false;
     }
@@ -56,25 +77,34 @@ export function clearArch(x, z, rig) {
   return true;
 }
 
+const sides = 28;
 function archGeometry() {
   const random = mulberry32(615);
   const xyz = [],
     uv = [],
     shade = [],
     indices = [];
-  const N = 20;
-  sections.forEach(([ox, oy, ix, iy, depth], j) => {
+  const N = sides;
+  sections.forEach(([ox, oy, ix, iy, depth, reach = 0], j) => {
     for (let k = 0; k < N; k++) {
       const t = (k * Math.PI * 2) / N,
         c = Math.cos(t);
       const u = 0.5 - 0.5 * c;
       const px = ox + (ix - ox) * u,
         py = oy + (iy - oy) * u;
-      const z = depth * Math.sin(t) * (0.96 + 0.075 * random()) + 0.6 * Math.sin(j * 0.83);
-      xyz.push((px - 422) * ARCH.scale, (623 - py) * ARCH.scale, z);
-      // Keep the highlighted lip intact while the texture wraps around.
-      uv.push(px / 2172, 1 - Math.min(620, py) / 724);
-      shade.push(0.8 + 0.18 * Math.abs(Math.sin(t)) + 0.09 * random());
+      const base = j < 2 || j >= sections.length - 2;
+      const rib = Math.sin(t * 5 + j * 0.22) + 0.55 * Math.cos(t * 8);
+      const z = depth * Math.sin(t) * (base ? 1 : 0.97 + 0.068 * rib + 0.08 * random());
+      const x = (px - 422) * ARCH.scale - reach * (1 - u);
+      const relief = base ? 0 : (random() - 0.5) * 0.53;
+      xyz.push(x + relief, (623 - py) * ARCH.scale + relief * 0.72, z);
+      // Ease around both lips into opaque stone, including the underside.
+      // Linear angular distance avoids pinching the texture at grazing angles.
+      const w = Math.acos(c) / Math.PI;
+      const st = 0.05 + 0.90 * (0.6 * u + 0.4 * w) + 0.035 * Math.sin(t + j * 0.43);
+      const row = oy > 700 ? 519 : Math.min(616, oy + (iy - oy) * st + 9 * Math.sin(t * 2));
+      uv.push((ox + (ix - ox) * st) / 2172, 1 - row / 724);
+      shade.push(0.65 + 0.34 * Math.abs(Math.sin(t)) + 0.065 * rib + 0.07 * random());
       if (j) {
         const a = j * N + k,
           b = j * N + ((k + 1) % N);
@@ -82,6 +112,11 @@ function archGeometry() {
       }
     }
   });
+  // Close the two buried soles as well, so every edge has two faces.
+  const end = (sections.length - 1) * N;
+  for (let k = 1; k < N - 1; k++) {
+    indices.push(0, k, k + 1, end, end + k + 1, end + k);
+  }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(xyz, 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
@@ -89,6 +124,51 @@ function archGeometry() {
   g.setIndex(indices);
   g.rotateY(ARCH.yaw).translate(ARCH.x, 0, ARCH.z);
   return g;
+}
+
+// Build once. Shots sweep the same triangles that go to the GPU. Cull the
+// entire arch first, then each band. No scene raycasts or per-star updates.
+const rock = archGeometry();
+rock.computeBoundingBox();
+const vertices = Array.from({ length: rock.attributes.position.count }, (_, i) =>
+  new THREE.Vector3().fromBufferAttribute(rock.attributes.position, i)
+);
+const bands = [];
+const index = rock.index.array;
+for (let i = 0; i < index.length; i += sides * 6) {
+  const end = Math.min(i + sides * 6, index.length);
+  const box = new THREE.Box3();
+  for (let j = i; j < end; j++) box.expandByPoint(vertices[index[j]]);
+  bands.push({ box, start: i, end });
+}
+const sweep = new THREE.Box3(), ray = new THREE.Ray(), point = new THREE.Vector3();
+export function traceArch(from, to) {
+  sweep.makeEmpty().expandByPoint(from).expandByPoint(to);
+  if (!sweep.intersectsBox(rock.boundingBox)) return null;
+  ray.origin.copy(from);
+  ray.direction.subVectors(to, from);
+  const length = ray.direction.length();
+  if (length < 1e-8) return null;
+  ray.direction.divideScalar(length);
+  let distance = length, face = -1;
+  for (const band of bands) {
+    if (!sweep.intersectsBox(band.box)) continue;
+    for (let i = band.start; i < band.end; i += 3) {
+      const a = vertices[index[i]], b = vertices[index[i+1]], c = vertices[index[i+2]];
+      if (!ray.intersectTriangle(a, b, c, false, point)) continue;
+      const d = point.distanceTo(from);
+      if (d <= distance) {
+        distance = d;
+        face = i;
+      }
+    }
+  }
+  if (face < 0) return null;
+  const normal = THREE.Triangle.getNormal(
+    vertices[index[face]], vertices[index[face + 1]], vertices[index[face + 2]], new THREE.Vector3()
+  );
+  if (normal.dot(ray.direction) > 0) normal.negate();
+  return { point: ray.at(distance, new THREE.Vector3()), normal, fraction: distance / length };
 }
 
 // Elevation angles in hundredths of a degree. 141 radial maxima from the
@@ -175,14 +255,13 @@ function mountainGeometry() {
   return g;
 }
 
-export function buildEchoShore(scene, obstacles) {
-  obstacles.push(...feet);
+export function buildEchoShore(scene) {
   const map = new THREE.TextureLoader().load('assets/textures/echo-arch.webp');
   map.anisotropy = 2;
   const wash = { value: new THREE.Color(0, 0, 0) };
   // Low, layered mesas between the two landmarks. They follow the outer
   // rim beyond the walkable terrain and share the arch texture.
-  const rim = new THREE.PlaneGeometry(1, 1, 112, 1);
+  const rim = new THREE.PlaneGeometry(1, 1, 224, 1);
   const { position, uv } = rim.attributes;
   for (let i = 0; i < uv.count; i++) {
     const u = uv.getX(i),
@@ -190,12 +269,11 @@ export function buildEchoShore(scene, obstacles) {
     const a = THREE.MathUtils.degToRad(u * 143 - 93);
     const d = 477 + Math.sin(u * 26) * 11;
     const s = Math.abs(u - 0.374) / 0.626;
-    const end = (1 - smoothstep(0.91, 1, s)) * smoothstep(0, 0.055, u);
-    const px = 850 + 980 * s;
+    const end = (1 - smoothstep(0.935, 1, s)) * smoothstep(0, 0.055, u);
+    const px = 850 + 1070 * s;
     const top = s < 0.58 ? 128 : 260;
-    // Sink the painted horizon below the dunes at the ends. Keeping
-    // the vertical scale fixed avoids stretching the rock strata.
-    const y = v * top - 11 - (1 - end) * top;
+    // Bring the distant foothills down to the ground at both ends.
+    const y = v * top * end - 11;
     position.setXYZ(i, Math.sin(a) * d, y * 0.4 - 1.5, -Math.cos(a) * d);
     uv.setXY(i, px / 2172, 1 - (622 - v * top) / 724);
   }
@@ -203,21 +281,36 @@ export function buildEchoShore(scene, obstacles) {
   rim.deleteAttribute('normal');
   rim.setAttribute('shade', new THREE.BufferAttribute(new Float32Array(uv.count).fill(-1), 1));
   const arch = new THREE.Mesh(
-    mergeGeometries([archGeometry(), rim]),
+    mergeGeometries([rock, rim]),
     new THREE.ShaderMaterial({
       side: THREE.DoubleSide,
       uniforms: { uShore: { value: map }, uWash: wash },
-      vertexShader: `attribute float shade; varying vec3 v;
-    void main(){v=vec3(uv,shade);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-      fragmentShader: `uniform sampler2D uShore;uniform vec3 uWash;varying vec3 v;
+      vertexShader: `attribute float shade; varying vec3 v; varying vec2 grain;
     void main(){
-      vec4 texel=texture2D(uShore,v.xy);
+      v=vec3(uv,shade);
+      grain=vec2(position.x + .35*position.z,position.y+.31*position.z)*vec2(.071,.11);
+      gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+    }`,
+      fragmentShader: `uniform sampler2D uShore;uniform vec3 uWash;varying vec3 v;varying vec2 grain;
+    void main(){
+      vec2 st=v.xy;
+      // Continue with foothills beyond the last needle, before the second
+      // observatory in the original art.
+      vec4 texel=texture2D(uShore,st);
       if(v.z<0.){
+        if(st.x>1788./2172.){
+          float x=st.x*2172.;
+          vec2 foothill=vec2((1639.-(x-1788.)*2.)/2172.,st.y);
+          texel=mix(texel,texture2D(uShore,foothill),smoothstep(1788.,1840.,x));
+        }
         if(texel.a<.45)discard;
         gl_FragColor=vec4(texel.rgb*(vec3(.77,.79,.92)+.41*uWash),1.);
         return;
       }
-      vec3 c=texel.rgb;
+      // Cross the wrap with finer bedding visible on the flanks and soffit.
+      vec2 detail=(vec2(36.,354.)+abs(fract(grain)-.5)*vec2(294.,380.))/vec2(2172.,724.);
+      float grit=texture2D(uShore,vec2(detail.x,1.-detail.y)).r;
+      vec3 c=texel.rgb*(.78+.87*grit);
       float slope=dot(c,vec3(.68,.2,.12));
       gl_FragColor=vec4(v.z*(c*vec3(.72,.76,.86)+uWash*(.035+slope*.52)),1.);
     }`,

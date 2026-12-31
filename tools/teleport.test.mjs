@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Group, Quaternion, Euler, Vector2, Vector3 } from 'three';
 import { canLand, landRig, rayRoll, steer, traceArc, Teleport } from '../src/teleport.js';
+import { ARCH } from '../src/echo-shore.js';
 import { terrainHeight, TERRAIN_SIZE } from '../src/terrain.js';
 
 const rotation = (pitch, yaw, roll) => new Quaternion().setFromEuler(new Euler(pitch, yaw, roll, 'YXZ'));
@@ -27,6 +28,19 @@ test('arc follows aim and ends on the sampled terrain, including downhill', () =
       close(target.y, origin.y + 14.5 * t * dir.y - 7.25 * t * t, 0.002);
     }
     assert.equal(traceArc(origin, new Vector3(0, 1, 0), target), 0);
+  }
+});
+
+test('teleport arcs can cross the opening but stop at either leg of Echo Arch', () => {
+  const along = new Vector3(Math.cos(ARCH.yaw), 0, -Math.sin(ARCH.yaw));
+  const aim = new Vector3(-Math.sin(ARCH.yaw), 0, -Math.cos(ARCH.yaw));
+  const start = new Vector3(ARCH.x, 1.65, ARCH.z).addScaledVector(aim, -16);
+  const target = new Vector3();
+  aim.y = 0.52;
+  aim.normalize();
+  assert.ok(traceArc(start, aim, target) > 0);
+  for (const x of [-26, 21]) {
+    assert.equal(traceArc(start.clone().addScaledVector(along, x), aim, target), 0);
   }
 });
 

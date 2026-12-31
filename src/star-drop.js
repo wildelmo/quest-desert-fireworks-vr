@@ -3,7 +3,7 @@ import { mergeGeometries } from '../lib/BufferGeometryUtils.js';
 import { print, star, lettering } from './stand.js';
 import { terrainHeight } from './terrain.js';
 import { starSkip } from './echo.js';
-import { ARCH } from './echo-shore.js';
+import { ARCH, traceArch } from './echo-shore.js';
 import { LAKE_Y, onLake } from './playa.js';
 import { clamp, randRange } from './utils.js';
 
@@ -249,7 +249,15 @@ export function skipPath(start, heading) {
       .addScaledVector(right, side * 16)
       .setY([22, 26, 17][i])
   );
-  return { path: [start.clone(), first, second, third, end], centers, view };
+  // Don't assist a throw across a pillar. A blocked throw stays physical.
+  const path = [start.clone(), first, second, third, end];
+  for (let i = 1; i < path.length; i++) {
+    if (traceArch(path[i - 1], path[i])) return null;
+  }
+  for (let i = 0; i < centers.length; i++) {
+    if (traceArch(path[i + 1], centers[i])) centers[i].copy(path[i + 1]).y += 13;
+  }
+  return { path, centers, view };
 }
 
 export class StarDrop {
@@ -435,6 +443,12 @@ export class StarDrop {
         root.position.y -= 4.905 * dt * dt;
         root.rotateX(dt * 5);
         ball.vel.y -= 9.81 * dt;
+        const stone = traceArch(previous, root.position);
+        if (stone) {
+          root.position.copy(stone.point).addScaledVector(stone.normal, 0.1);
+          ball.vel.reflect(stone.normal).multiplyScalar(0.68);
+          this.audio.play('knock', root.position, { gain: 0.72 });
+        }
         // Intersect the swept path with the mouth, even at low FPS.
         if (previous.y >= this.rim.y && root.position.y <= this.rim.y) {
           previous.lerp(root.position, (previous.y - this.rim.y) / (previous.y - root.position.y));

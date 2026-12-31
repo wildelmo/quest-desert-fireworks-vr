@@ -292,6 +292,22 @@ const r = await page.evaluate(async () => {
   out.bloomFinale = plume?.beat===8 && plume.serial>3200 && plume.serial<6000;
   await waitGame(0.6);
   out.bloomComplete = cone.state==='spent' && !fireworks.emitters.includes(plume) && !plume.lightSlot;
+  // Launch a real sandbox rocket under the bridge. The motor is still
+  // burning when its nose reaches the underside.
+  const { ARCH, traceArch } = await import('../src/echo-shore.js');
+  const rocket = fireworks.createItem('rocketGrand');
+  rocket.root.position.set(ARCH.x, 1.3, ARCH.z);
+  fireworks._launchRocket(rocket);
+  const flight = fireworks.rockets.find(r => r.item === rocket);
+  flight.thrust = 45;
+  flight.wobblePhase = 0;
+  const roof = traceArch(flight.pos, flight.pos.clone().setY(60));
+  for (let i = 0; i < 85 && flight.vel.y > 0; i++) {
+    fireworks.update(0.025, fireworks.time + 0.025);
+  }
+  out.archMotorBounce = flight.vel.y < 0 && flight.age < flight.burnTime &&
+    flight.pos.distanceTo(roof.point) < 4 && flight.pos.y > 20;
+
   out.costs = costs;
   return out;
 });

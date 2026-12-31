@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { SkyPen } from './skywriting.js';
 import { SPOT_NAMES } from './launch-console.js';
 import { clamp } from './utils.js';
+import { clearArch, traceArch } from './echo-shore.js';
 import { terrainHeight } from './terrain.js';
 
 // A cue can contain a second, delayed break. Keeping these recipes in the
@@ -83,8 +84,12 @@ export class Conductor {
     const cooldown = this.world.show.running ? 0.65 : 0.34;
     if (elapsed < (drawing ? 0.14 : cooldown)) return false;
     const effect = drawing?.effect ?? EFFECTS[this.index];
+    // Pick a visible rock face before lifting low sky taps above the bank.
+    // Give a direct hit enough fuse to ricochet back into view.
+    const target = !drawing && traceArch(origin, origin.clone().addScaledVector(ray.clone().normalize(), 94));
     let goal;
-    if (drawing) goal = drawing.center.clone();
+    if (target) goal = target.point;
+    else if (drawing) goal = drawing.center.clone();
     else {
       const dir = ray.clone().normalize();
       if (dir.y < 0.19) {
@@ -94,9 +99,12 @@ export class Conductor {
       }
       goal = origin.clone().addScaledVector(dir, 94);
     }
-    const pad = origin.clone().lerp(goal, 0.7);
+    const pad = origin.clone().lerp(goal, target ? 0.34 : 0.7);
     pad.y = terrainHeight(pad.x, pad.z) + 0.22;
-    goal.y = Math.max(pad.y + (drawing ? 5 : 15), goal.y);
+    // The usual remote mortar can otherwise be placed inside a pillar, or
+    // even on its far side when the player is standing under the span.
+    if (!clearArch(pad.x, pad.z) || traceArch(origin, pad)) pad.copy(origin);
+    if (!target) goal.y = Math.max(pad.y + (drawing ? 5 : 15), goal.y);
     // A sustained sweep interleaves smaller, shorter-lived shells. Bound
     // both player hands independently and leave room for the main show.
     // Rapid taps need the same protection as held triggers while a
@@ -112,9 +120,10 @@ export class Conductor {
     const drag = echo ? (echo.orbit ? 1.63 : 1.88) : 0.35;
     const gravity = echo ? 1 : 0.9;
     const flightT = echo ? (echo.orbit ? 1.04 : 1.36) : 0.88 + clamp((goal.y - pad.y) / 120, 0, 0.65);
-    const k = -Math.expm1(-drag * flightT) / drag;
+    const aimTime = target ? flightT * 0.42 : flightT;
+    const k = -Math.expm1(-drag * aimTime) / drag;
     const velocity = goal.clone().sub(pad);
-    velocity.y += (9.81 * gravity * (flightT - k)) / drag;
+    velocity.y += (9.81 * gravity * (aimTime - k)) / drag;
     velocity.divideScalar(k);
     const cue = { pad, velocity, effect, flightT, small, drawing, echo, drag, gravity };
     if (this.mode === 'recording') {

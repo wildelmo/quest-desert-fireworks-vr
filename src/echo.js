@@ -28,9 +28,10 @@ function particle(pool, i, p, v, c, w, t, life, size, g, d, tw = 0, shutter = 0,
   pool.set(i, p.x, p.y, p.z, v.x, v.y, v.z, c.r * w, c.g * w, c.b * w, t, life, size, g, d, tw, cell, shutter);
 }
 
-export function launchEcho(fw, pad, opts) {
+export function launchEcho(fw, pad, opts, stopAt = null) {
   const { flightT: flight, dir: vel, drag: d, gravity: g } = opts;
   const { orbit, compact } = opts.echo;
+  const life = stopAt ?? flight - 0.06;
   const pool = fw.pool,
     t = fw.time;
   const audio = fw.audio;
@@ -57,7 +58,7 @@ export function launchEcho(fw, pad, opts) {
   const hot = orbit ? color(0xff526b) : brass;
   const q = new V(),
     v = new V();
-  pool.trails.add(pad, vel.x, vel.y, vel.z, t, flight - 0.06, hot, ivory, 0.36, 3.1, d, g, 0);
+  pool.trails.add(pad, vel.x, vel.y, vel.z, t, life, hot, ivory, 0.36, 3.1, d, g, 0);
   let j = 0;
   const tail = compact ? 55 : 159;
   pool.spawn(44 + tail, (i) => {
@@ -68,9 +69,9 @@ export function launchEcho(fw, pad, opts) {
       v.set(s * Math.cos(a), rnd(2, 13), s * Math.sin(a));
       particle(pool, i, pad, v, ivory, rnd(1, 4), t, rnd(0.16, 0.52), rnd(0.17, 0.32), 1, 1.25, 0, 0.035);
     } else if (n < 44) {
-      particle(pool, i, pad, vel, ivory, n === 40 ? 0.83 : 6, t, flight - 0.075, n === 40 ? 2.6 : 0.75, g, d, 0, 0.014);
+      particle(pool, i, pad, vel, ivory, n === 40 ? 0.83 : 6, t, Math.max(life - 0.015, 0.001), n === 40 ? 2.6 : 0.75, g, d, 0, 0.014);
     } else {
-      const age = ((n - 44 + Math.random()) / tail) * (flight - 0.19);
+      const age = ((n - 44 + Math.random()) / tail) * Math.max(0, life - 0.13);
       at(q, pad, vel, age, d, g);
       v.set(rnd(-1.5, 1.5), rnd(-1.1, 0.4), rnd(-0.7, 0.7));
       const phase = age * 16;
@@ -83,10 +84,10 @@ export function launchEcho(fw, pad, opts) {
         particle(pool, i, q, v, hot, rnd(1.5, 5.2), t + age, rnd(0.24, 0.86), rnd(0.17, 0.36), 0.38, 1.35, rnd(15, 38), 0.018);
     }
   });
-  fw.schedule(flight, () => breakEcho(fw, opts.echo));
+  if (stopAt === null) fw.schedule(flight, () => breakEcho(fw, opts.echo));
 }
 
-function breakEcho(fw, { goal: target, eye, orbit, compact }) {
+export function breakEcho(fw, { goal: target, eye, orbit, compact }) {
   const { audio, pool } = fw;
   const v = new V();
   const hue = orbit ? 0xff2153 : 0xffaf49;

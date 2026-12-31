@@ -9,7 +9,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from '../lib/BufferGeometryUtils.js';
 import { randRange, randPick, clamp, mulberry32 } from './utils.js';
 import { CELL } from './particles.js';
-import { launchEcho } from './echo.js';
+import { breakEcho, launchEcho } from './echo.js';
+import { traceArch } from './echo-shore.js';
 import { writeBurst } from './skywriting.js';
 import { updateBloom } from './bloom.js';
 import { COLLECTION } from './collection.js';
@@ -1408,7 +1409,11 @@ export class FireworkItem {
     v.y -= 9.81 * dt;
     const sp = v.length();
     v.multiplyScalar(1 / (1 + ITEM_DRAG_K * sp * dt));
-    this.root.position.addScaledVector(v, dt);
+    const hit = traceArch(this.root.position, _fv1.copy(this.root.position).addScaledVector(v, dt));
+    if (hit) {
+      sys._rockBounce(hit, v, _c1.set(0xffb060));
+      this.root.position.copy(hit.point);
+    } else this.root.position.addScaledVector(v, dt);
     if (this.angVel) {
       const w = this.angVel.length();
       if (w > 1e-4) {
@@ -2149,7 +2154,13 @@ export class FireworksSystem {
    *          default action — lets the choreography chain follow-ups}
    */
   mortarShot(pos, opts) {
-    if (opts.echo) return launchEcho(this, pos, opts);
+    if (opts.echo) {
+      this._fireShot(pos, opts.dir, new THREE.Color(opts.palette.a), 1.5, {
+        ...opts,
+        onBurst: goal => breakEcho(this, { ...opts.echo, goal }),
+      });
+      return;
+    }
     const dir = opts.dir
       ? _v1.copy(opts.dir).normalize()
       : _v1.set(randRange(-1, 1) * (opts.spread ?? 0.1), 1, randRange(-1, 1) * (opts.spread ?? 0.1)).normalize();
@@ -2394,15 +2405,14 @@ export class FireworksSystem {
   }
 
   /**
-   * A comet star that respects the ground: the analytic arc is marched to
-   * find a sand strike before its burst time; on impact it splashes, thuds
-   * and continues as a damped bounce (a couple of times max), and the burst
-   * fires wherever the ball actually is when its charge goes off.
+   * Follow the analytic arc to the first rock or sand strike. Continue
+   * with a damped bounce and the remaining fuse. After three bounces,
+   * settle on the next surface until the charge goes off.
    */
   _fireShot(pos, vel, color, sizeMul, opts, bounceNum = 0) {
     const { gravity, drag, flightT } = opts;
 
-    if (bounceNum === 0) {
+    if (bounceNum === 0 && !opts.echo) {
       // riser voices: whistling inserts (serpents, tourbillons, fish)
       // announce themselves on the way up; big display comets get a quiet
       // secondary whoosh with the receding pitch ramp the rockets use.
@@ -2470,13 +2480,16 @@ export class FireworksSystem {
       }
     }
 
-    // march the arc looking for a ground strike
-    let tHit = -1;
+    // Sweep the whole interval, even at high speed or across a thin lip.
+    let tHit = -1, stone = null;
+    const previous = _v4.copy(pos);
     const step = 1 / 40;
     let prevT = 0;
     for (let t = step; prevT < flightT; t += step) {
       const tt = Math.min(t, flightT);
       ballistic(pos, vel, tt, gravity, drag, _v3);
+      stone = traceArch(previous, _v3);
+      if (stone) tHit = prevT + (tt - prevT) * stone.fraction;
       if (_v3.y <= this.groundHeight(_v3.x, _v3.z)) {
         let lo = prevT, hi = tt;
         for (let k = 0; k < 8; k++) {
@@ -2484,44 +2497,88 @@ export class FireworksSystem {
           ballistic(pos, vel, mid, gravity, drag, _v3);
           if (_v3.y <= this.groundHeight(_v3.x, _v3.z)) hi = mid; else lo = mid;
         }
-        tHit = hi;
-        break;
+        if (!stone || hi < tHit) {
+          stone = null;
+          tHit = hi;
+        }
       }
+      if (tHit >= 0) break;
+      previous.copy(_v3);
       prevT = tt;
     }
 
-    if (tHit <= 0 || bounceNum >= 3) {
-      // clear flight (or out of bounces): burst at the end of the arc,
-      // handing the residual shell velocity to the burst so it drifts
-      this._spawnComet(pos, vel, color, sizeMul, { gravity, drag, life: flightT, tail: opts.tail });
+    const lift = opts.echo && !bounceNum;
+    if (lift) {
+      launchEcho(this, pos, opts, tHit < 0 ? null : tHit);
+      if (tHit < 0) return;
+    }
+    // Leave a hot core on the ricochet so the change in direction reads
+    // even from the far shore. Clip both sides at their contact times.
+    const life = tHit < 0 ? flightT : tHit;
+    if (!lift && life > 0) {
+      this._spawnComet(pos, vel, color, sizeMul, {
+        gravity, drag, life, tail: opts.tail, clipped: tHit >= 0, rebound: opts.rebound,
+      });
+    }
+    if (tHit < 0) {
+      // Hand the residual shell velocity to the burst so it drifts.
       const burstPos = ballistic(pos, vel, flightT, gravity, drag, new THREE.Vector3());
       const burstVel = ballisticVel(vel, flightT, gravity, drag, new THREE.Vector3());
       this.schedule(flightT, () => opts.onBurst(burstPos, burstVel));
       return;
     }
 
-    // streak until the strike, then bounce off the sand
-    this._spawnComet(pos, vel, color, sizeMul, { gravity, drag, life: tHit, tail: opts.tail });
-    const hitPos = ballistic(pos, vel, tHit, gravity, drag, new THREE.Vector3());
+    const hitPos = stone?.point ?? ballistic(pos, vel, tHit, gravity, drag, new THREE.Vector3());
     const hitVel = ballisticVel(vel, tHit, gravity, drag, new THREE.Vector3());
     this.schedule(tHit, () => {
-      const n = this._groundNormal(hitPos.x, hitPos.z, _v2);
-      const vn = hitVel.dot(n);
-      if (vn < 0) hitVel.addScaledVector(n, -(1 + BOUNCE_RESTITUTION) * vn);
-      hitVel.multiplyScalar(BOUNCE_DAMPING);
-      hitPos.y = this.groundHeight(hitPos.x, hitPos.z) + 0.04;
-      this._groundSplash(hitPos, color, clamp(-vn / 16, 0.3, 1.2) * sizeMul);
-      this.audio.play('thud', hitPos, { gain: 0.55, refDistance: 2, rate: randRange(1.15, 1.45) });
+      if (stone) {
+        this._rockBounce(stone, hitVel, color);
+      } else {
+        const n = this._groundNormal(hitPos.x, hitPos.z, _v2);
+        const vn = hitVel.dot(n);
+        if (vn < 0) hitVel.addScaledVector(n, -(1 + BOUNCE_RESTITUTION) * vn);
+        hitVel.multiplyScalar(BOUNCE_DAMPING);
+        hitPos.y = this.groundHeight(hitPos.x, hitPos.z) + 0.04;
+        this._groundSplash(hitPos, color, clamp(-vn / 16, 0.3, 1.2) * sizeMul);
+        this.audio.play('thud', hitPos, { gain: 0.55, refDistance: 2, rate: randRange(1.15, 1.45) });
+      }
       const remaining = flightT - tHit;
-      if (remaining < 0.06 || hitVel.length() < 2.5) {
+      if (remaining < 0.06 || hitVel.length() < 2.5 || bounceNum >= 3) {
         // out of steam: fizz on the sand until the charge pops
         this._spawnComet(hitPos, _v1.set(randRange(-0.2, 0.2), 0.5, randRange(-0.2, 0.2)),
           color, sizeMul * 0.7, { gravity: 1, drag: 3, life: Math.max(remaining, 0.05) });
         this.schedule(Math.max(remaining, 0), () => opts.onBurst(hitPos));
       } else {
-        this._fireShot(hitPos, hitVel, color, sizeMul, { ...opts, flightT: remaining }, bounceNum + 1);
+        this._fireShot(hitPos, hitVel, color, sizeMul, { ...opts, flightT: remaining, rebound: !!stone }, bounceNum + 1);
       }
     });
+  }
+
+  // Harder than sand. Keep most of the tangential speed on a grazing hit.
+  _rockBounce({ point, normal }, velocity, color) {
+    const speed = Math.max(0, -velocity.dot(normal));
+    velocity.addScaledVector(normal, speed * 1.68).multiplyScalar(0.83);
+    point.addScaledVector(normal, 0.065);
+    if (speed < 0.9) return;
+    // Cast the sparks out of the local face, even under the overhang.
+    const energy = clamp(speed / 32, 0.22, 1);
+    let core = true;
+    this.pool.spawn(1 + Math.round(36 * energy), i => {
+      if (core) {
+        core = false;
+        this.pool.set(i, point.x, point.y, point.z, 0, 0, 0, 6, 4, 2,
+          this.time, 0.17, 3.8 * energy, 0, 1, 0);
+        return;
+      }
+      const v = _v3.randomDirection();
+      if (v.dot(normal) < 0) v.reflect(normal);
+      v.addScaledVector(normal, 0.15).multiplyScalar(randRange(4, 17) * energy);
+      this.pool.set(i, point.x, point.y, point.z, v.x, v.y, v.z,
+        3 + color.r, 1.4 + color.g, 0.35 + color.b,
+        this.time, randRange(0.22, 0.58), 0.16 * energy, 1, 2.1, 0, CELL.GLOW, 0.035);
+    });
+    this.utilFlashes.flash(point, 0xffbb75, 180, 0.15);
+    this.audio.play('thud', point, { gain: 0.96, refDistance: 9, rate: 1.24, delayBySound: true });
   }
 
   // ---- particles ----
@@ -2604,12 +2661,16 @@ export class FireworksSystem {
    * must match the ballistic() prediction of the caller so the scheduled
    * burst happens exactly where the streak dies.
    */
-  _spawnComet(pos, vel, color, sizeMul = 1, { gravity = 0.75, drag = 0.55, life = 1.0, tail } = {}) {
+  _spawnComet(pos, vel, color, sizeMul = 1, { gravity = 0.75, drag = 0.55, life = 1.0, tail, clipped = false, rebound = false } = {}) {
     const pool = this.pool;
     const time = this.time;
     if (sizeMul >= 1) {
       pool.trails?.add(pos, vel.x, vel.y, vel.z, time, life, color, FLASH_WHITE,
-        0.9, 1.35, drag, gravity, pos.y - 0.1);
+        0.9, rebound ? 3.8 : 1.35, drag, gravity, this.groundHeight(pos.x, pos.z) - 0.1);
+      if (rebound) {
+        pool.spawn(1, i => pool.set(i, pos.x, pos.y, pos.z, vel.x, vel.y, vel.z,
+          6, 5, 2, time, life, 0.79, gravity, drag, 0, CELL.GLOW, 0.025));
+      }
     }
     // the comet head plus a short stagger of followers = glowing streak
     // (heads get a long shutter so the rise reads as a line of fire)
@@ -2619,7 +2680,7 @@ export class FireworksSystem {
         pos.x, pos.y, pos.z,
         vel.x * (1 - lag * 2), vel.y * (1 - lag * 2), vel.z * (1 - lag * 2),
         color.r * 3.4, color.g * 3.4, color.b * 3.4,
-        time + lag * 0.5, life * randRange(0.95, 1.1),
+        time + lag * 0.5, life * randRange(0.95, clipped ? 1 : 1.1),
         randRange(0.09, 0.14) * sizeMul, gravity, drag, 0,
         undefined, 0.03);
     });
@@ -4450,7 +4511,14 @@ export class FireworksSystem {
         }
         r.vel.y -= 9.81 * dt;
         r.vel.multiplyScalar(1 - 0.12 * dt); // air drag
-        r.pos.addScaledVector(r.vel, dt);
+        // Include the nose in the sweep so the stick never has to travel
+        // through the rock before the motor turns away.
+        const nose = _v1.copy(r.vel).normalize().multiplyScalar(r.item.type.stickLen);
+        const hit = traceArch(r.pos, _v2.copy(r.pos).addScaledVector(r.vel, dt).add(nose));
+        if (hit) {
+          this._rockBounce(hit, r.vel, _c1.set(0xffb060));
+          r.pos.copy(hit.point);
+        } else r.pos.addScaledVector(r.vel, dt);
 
         // orient the mesh along velocity
         r.item.root.position.copy(r.pos);

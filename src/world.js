@@ -1315,7 +1315,7 @@ export function createWorld(scene, fireworks, pool, audio) {
   // -- terrain & sky --
   scene.add(createTerrain());
   const landingObstacles = [];
-  const shore = buildEchoShore(scene, landingObstacles);
+  const shore = buildEchoShore(scene);
   const lake = createPlaya(scene, pool, shore);
   const sky = createSky(scene, pool);
 

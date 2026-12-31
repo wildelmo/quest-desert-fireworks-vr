@@ -16,6 +16,7 @@ import { SPOT_NAMES } from './launch-console.js';
 import { Teleport, landRig } from './teleport.js';
 import { SkyPen } from './skywriting.js';
 import { EFFECTS } from './conductor.js';
+import { clearArch } from './echo-shore.js';
 import { terrainHeight, terrainNormal } from './terrain.js';
 import { clamp, randRange, randPick } from './utils.js';
 
@@ -323,6 +324,8 @@ export class Interactions {
     const owner = item.holder;
     item.holder = null;
     this.scene.attach(item.root);
+    // A tracked hand can reach into a wall even when the viewer cannot.
+    clearArch(item.root.position.x, item.root.position.z, item.root);
     if (item.orb) {
       this.world.starDrop.release(item, owner, aimed, velocity);
       return item.state;
@@ -1471,6 +1474,7 @@ export class DesktopControls {
     const pos = ix.player.position.clone().addScaledVector(dir, randRange(4.5, 8));
     pos.x += randRange(-2, 2);
     pos.z += randRange(-2, 2);
+    clearArch(pos.x, pos.z, { position: pos });
     pos.y = terrainHeight(pos.x, pos.z);
     const item = ix.fireworks.createItem(
       randPick(['rocketSmall', 'rocketMed', 'rocketLarge', 'rocketGrand', 'cake'])

@@ -73,8 +73,11 @@ export function createPlaya(scene, pool, shore) {
         float t = depth / (sign(along)*max(.01, abs(along)) + .0001);
         vec2 hit = p - uArch.xy + reflected.xz*t;
         vec2 pixel = vec2(422.,623.) + vec2(dot(hit,vec2(n.y,-n.x)), -reflected.y*t) / ${ARCH.scale};
+        // Match the flared western foot in the mirrored silhouette.
+        float apron = 385. * pow(smoothstep(35.,675.,pixel.y),2.) + 88.*smoothstep(545.,623.,pixel.y);
+        pixel.x += apron * clamp((305.-pixel.x)/(290.+apron),0.,1.);
         vec4 rock = texture2D(uShore,vec2(pixel.x/2172.,1.-pixel.y/724.));
-        float mask = step(0.,t)*step(15.,pixel.x)*step(pixel.x,834.)*step(0.,pixel.y)*step(pixel.y,624.);
+        float mask = smoothstep(0.,3.,t)*step(15.,pixel.x)*step(pixel.x,834.)*step(0.,pixel.y)*step(pixel.y,624.);
         col = mix(col,vec3(.016,.028,.068)+wave.z*.082+(vec3(.25,.25,.34)+.45*uWash)*rock.rgb,rock.a*.84*mask);
         float moon = reflected.x - .72 * reflected.z;
         col += vec3(.88,.92,1.) * exp2(-moon*moon*240.) * max(0.,wave.y+.09)*step(reflected.z,0.);

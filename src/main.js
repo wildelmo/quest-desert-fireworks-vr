@@ -3,7 +3,7 @@
 // own — used for automated screenshots and nice for spectating.
 
 import * as THREE from 'three';
-import { terrainHeight } from './terrain.js';
+import { terrainHeight, TERRAIN_SIZE } from './terrain.js';
 import { ParticlePool } from './particles.js';
 import { AudioEngine } from './audio.js';
 import { FireworksSystem } from './fireworks.js';
@@ -367,6 +367,10 @@ renderer.setAnimationLoop((timestamp) => {
   camera.getWorldPosition(_headWorld);
   world.launch.ride(dt);
   world.launch.hold(player, _headWorld);
+  // Smooth walking has the same world boundary as teleportation.
+  const edge = TERRAIN_SIZE / 2 - 1;
+  player.position.x += clamp(_headWorld.x, -edge, edge) - _headWorld.x;
+  player.position.z += clamp(_headWorld.z, -edge, edge) - _headWorld.z;
   clearArch(_headWorld.x, _headWorld.z, player);
   const targetY = world.launch.floorAt(_headWorld.x, _headWorld.z) + interactions.floorOffset;
   let dy = (targetY - player.position.y) * Math.min(1, dt * 12);

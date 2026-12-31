@@ -2,10 +2,12 @@
 // The same quadratic is used for the terrain intersection and the visible arc.
 import * as THREE from 'three';
 import { TERRAIN_SIZE, terrainHeight, terrainNormal } from './terrain.js';
+import { clearArch, traceArch } from './echo-shore.js';
 import { clamp } from './utils.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
-const v = new THREE.Vector3(),
+const lastSample = new THREE.Vector3(),
+  v = new THREE.Vector3(),
   viewer = new THREE.Vector3(),
   normal = new THREE.Vector3(),
   axis = new THREE.Vector3();
@@ -26,7 +28,10 @@ export function traceArc(origin, direction, target) {
   if (above(low) <= 0) return 0;
   for (let step = 1; step <= 60; step++) {
     let high = step * 0.05;
-    if (above(high) <= 0) {
+    lastSample.copy(target);
+    const height = above(high);
+    if (traceArch(lastSample, target)) return 0;
+    if (height <= 0) {
       for (let i = 0; i < 10; i++) {
         const mid = (low + high) * 0.5;
         if (above(mid) > 0) low = mid;
@@ -61,7 +66,7 @@ export function canLand(ix, target) {
   const { x, z } = target,
     { world } = ix;
   if (Math.max(Math.abs(x), Math.abs(z)) > TERRAIN_SIZE / 2 - 1) return false;
-  if (terrainNormal(x, z, normal).y < 0.87) return false;
+  if (!clearArch(x, z) || terrainNormal(x, z, normal).y < 0.87) return false;
   for (const block of world.landingObstacles) {
     if ((x - block.x) ** 2 + (z - block.z) ** 2 < block.radius ** 2) return false;
   }

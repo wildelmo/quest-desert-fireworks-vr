@@ -15,6 +15,9 @@ supports Meta Quest, desktop browsers and touch screens.
   **Orbit** sends two blue chasers around a pink globe. Rapid taps and held
   triggers fire compact versions of both effects. Listen for the lift
   to fade before the break and a second report after the center lights up.
+- **Echo Arch** stands to the left of the lake. Aim at either pillar or the
+  overhead span to bank a shell off the sandstone. Try a glancing shot to send
+  it sideways, or aim through the opening to burst beyond the arch.
 - **Record loop** captures up to 20 seconds of launches. Press it again to play
   the sequence on repeat and improvise over it. The next press clears the take.
   **L** on a keyboard or **Y** on Quest does the same thing. Cues remember where

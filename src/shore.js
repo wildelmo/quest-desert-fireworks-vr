@@ -32,7 +32,8 @@ export function buildShore(scene, obstacles) {
     for (const [y, r] of profile) {
       const ring = ribs.map(([dx, dz, rib, t]) => [
         x + dx * radius * rib * r,
-        y + height * (0.038 * t + random() * 0.014),
+        y + height * (0.038 * t + random() * 0.014) +
+          (y <= 1 ? terrainHeight(x + dx * radius * rib * r, z + dz * radius * rib * r * 0.73) - 3 : 0),
         z + dz * radius * rib * r * 0.73,
       ]);
       if (prev.length) {
@@ -45,10 +46,14 @@ export function buildShore(scene, obstacles) {
       }
       prev.splice(0, n, ...ring);
     }
+    for (let i = 0; i < n; i++) {
+      stone.push(...prev[i], x, height * 1.03, z, ...prev[(i + 1) % n]);
+      for (let k = 0; k < 3; k++) colors.push(c.r, c.g, c.b);
+    }
   }
   for (const [x, z, r, h] of [
-    [-176, -85, 26, 42],
-    [-171, -154, 8, 12],
+    [-183, -48, 19, 37],
+    [-205, -86, 11, 19],
     [226, -130, 19, 32],
     [232, -97, 16, 24],
   ])
@@ -61,6 +66,7 @@ export function buildShore(scene, obstacles) {
     rock,
     new THREE.MeshStandardMaterial({
       vertexColors: true,
+      emissive: 0x1a1623,
       roughness: 1,
       side: THREE.DoubleSide,
     })

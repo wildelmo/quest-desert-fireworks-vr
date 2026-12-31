@@ -34,7 +34,9 @@ function dunes(x, z) {
   // The playa shares a level bed with the campsite and blends back into dunes.
   const d = Math.hypot(x, z);
   const playa = Math.hypot((x - 4) / 80, (z + 45) / 42);
-  const flat = smoothstep(9, 40, d) * smoothstep(1.16, 1.65, playa);
+  // The sandstone apron meets the bank on its west and rear faces too.
+  const bank = smoothstep(27, 60, Math.hypot(x + 81, z + 32));
+  const flat = smoothstep(9, 40, d) * smoothstep(1.16, 1.65, playa) * bank;
   return (rolling + swell) * flat + ripple * (0.3 + 0.7 * flat);
 }
 

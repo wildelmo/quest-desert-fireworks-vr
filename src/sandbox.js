@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { clearArch, traceArch } from './echo-shore.js';
 import { terrainHeight } from './terrain.js';
 
 const a = new THREE.Vector3(),
@@ -114,6 +115,7 @@ export function sand(ix, ray) {
   }
   if (t < 0.45 || t > REACH) return null;
   ray.at(t, point);
+  if (!clearArch(point.x, point.z) || traceArch(ray.origin, point)) return null;
   const local = ix.world.stand.rack.worldToLocal(v.copy(point));
   if (Math.abs(local.x) < 1.2 && Math.abs(local.z) < 0.65) return null;
   ix.world.starDrop.rack.worldToLocal(v.copy(point));
