@@ -18,7 +18,7 @@ import { PAYLOADS } from './flight-panel.js';
 
 export const PAD = new THREE.Vector3(PAD_X, 0, PAD_Z);
 const SITE_YAW = Math.atan2(-PAD.x, -PAD.z);
-const ARMS_UP = MOUNT_Y + 64;
+const ARMS_UP = MOUNT_Y + FIN_Y;
 const SOUND = 340;
 const v = new THREE.Vector3(), w = new THREE.Vector3(), eye = new THREE.Vector3();
 const Y = new THREE.Vector3(0, 1, 0);
@@ -313,7 +313,7 @@ export class LaunchSite {
   poseArms() {
     for (const [i, arm] of this.arms.entries()) {
       const side = i ? -1 : 1;
-      arm.position.set(TOWER_X - 5.5, this.armY, side * 4.3);
+      arm.position.set(TOWER_X - 5.5, this.armY, side * 5.28);
       arm.rotation.y = side * this.open * 0.62;
     }
   }
@@ -528,6 +528,9 @@ export class LaunchSite {
       this.say('landing');
       this.clouds.puff(v.x, v.y, v.z, 0, 30, 0, { size: 20, grow: 60, life: 4, alpha: 0.4, heat: 1, cool: 1.5 });
     }
+    // Pre-position the top of the truss under the fins while the returning
+    // stage is still high. At contact it can settle with the booster.
+    this.armY = ARMS_UP + (CATCH_Y + .6 - MOUNT_Y) * smoothstep(0, 8, b.t);
     this.open = clamp((b.y - CATCH_Y) / 34, 0.12, 1);
     if (b.y < CATCH_Y + 5 && Math.hypot(b.x, b.z) < 5) this.open = 0;
     this.poseArms();

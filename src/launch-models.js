@@ -10,8 +10,9 @@ export const TOWER_X = 36;
 export const BUNKER = [-26, 52]; // pad-local x, z
 // The lift: a long open platform that reaches from the tower to within a few
 // strides of the hull, clear of the arms. w and d are half sizes.
-export const DECK = { x: 26.5, y: 0.35, z: 11, w: 9.5, d: 2.6, arms: 96, top: 128 };
-export const FIN_Y = 63.6; // the arms carry the booster under its grid fins
+export const DECK = { x: 26.5, y: 0.35, z: 19.5, w: 9.5, d: 2.6, arms: 107, top: 128 };
+// The truss origin is one truss height BELOW the grid fin's bottom face.
+export const FIN_Y = 65 - 1.1 / 2 - (6.7 + .53 / 2);
 const R = 5.35;
 const RED = [1.42, 0.115, 0.036], GOLD = [1.7, 0.86, 0.17], TEAL = [0.014, 0.24, 0.37];
 const IVORY = [1.45, 1.32, 1.06], INK = [0.028, 0.038, 0.065], RUST = [0.74, 0.19, 0.04];
@@ -322,7 +323,13 @@ export function towerModel(material) {
   const [bx, bz] = BUNKER;
   k.box(bx, 0.42, bz - 1.75, 5.4, 0.95, 0.6, pale);
   for (const e of [-1, 1]) k.box(bx + e * 2.7, 0.85, bz - 0.4, 0.6, 1.8, 3.2, pale);
-  for (const e of [-3.6, -0.4]) k.beam([x + e, 0, W + 2.6], [x + e, TOWER_H - 6, W + 2.6], 0.35); // lift rails
+  // Set the lift outside the entire swept volume of the near arm. Short
+  // outrigger beams tie both guide rails back to the tower at each landing.
+  const guide = DECK.z - DECK.d - .28;
+  for (const e of [-3.6, -0.4]) {
+    k.beam([x + e, 0, guide], [x + e, TOWER_H - 6, guide], .42);
+    for (let i = 1; i <= 9; i++) k.beam([x+e, i*step, W], [x+e, i*step, guide], .53);
+  }
   k.add(new THREE.CircleGeometry(30, 20).rotateX(-Math.PI / 2).translate(0, 0.12, 0), [0.17, 0.17, 0.18]);
   rangeBuildings(k);
   return k.build(material, 'Launch tower');

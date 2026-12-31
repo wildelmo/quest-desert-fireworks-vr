@@ -92,7 +92,21 @@ try {
     });
     checks.bothReleases = L.payloadFired === 2;
     checks.lightBeforeSound = darkness < sound - 0.3;
-    checks.caught = step(50, () => L.state === 'caught' || L.state === 'lost') && L.state === 'caught';
+    let lastArmY = L.armY, largestStep = 0;
+    checks.caught = step(50, () => {
+      largestStep = Math.max(largestStep, Math.abs(lastArmY - L.armY));
+      lastArmY = L.armY;
+      return L.state === 'caught' || L.state === 'lost';
+    }) && L.state === 'caught';
+    step(.1);
+    checks.smoothCatch = largestStep < .3 && Math.abs(lastArmY - L.armY) < .3;
+    checks.finsRestOnArms = Math.abs(L.armY + 6.7 + .53 / 2 - (L.booster.position.y + 65 - 1.1 / 2)) < .01;
+    // In the fully open pose the truss is closest to the platform at
+    // its inboard end. Project the arm centerline there and allow for width.
+    const hinge = L.arms[0].position;
+    const reach = hinge.x - (L.lift.position.x - 9.5);
+    const sweep = hinge.z + reach * Math.tan(.62) + (.7 + .65) / Math.cos(.62);
+    checks.armClearsLift = sweep < L.lift.position.z - 2.6;
     checks.readyAgain = step(70, () => L.state === 'ready');
     checks.order = seen.join() === 'ready,count,flight,coast,return,caught,stacking,ready';
     checks.lightCountSteady = steady;
