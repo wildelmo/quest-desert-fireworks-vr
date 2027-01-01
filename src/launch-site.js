@@ -31,9 +31,12 @@ export const SPOTS = [
   { id: 'camp', name: 'Camp', x: 0, z: 0 },
   { id: 'foot', name: 'Base', x: -8, z: 18, at: [0, 0] },
   { id: 'bunker', name: 'Pad', x: BUNKER[0], z: BUNKER[1], at: [5, 0] },
-  { id: 'deck', name: 'Tower', x: DECK.x - DECK.w + .32, z: DECK.z - DECK.d + .32, y: DECK.y, at: [0, 0], aside: -1 },
+  // Keep the entire tilted desk inside both rails, with space to walk
+  // up to either handle and a clear sightline to the rocket on the left.
+  { id: 'deck', name: 'Tower', x: DECK.x - DECK.w + 1.55, z: DECK.z - DECK.d + 2.1, y: DECK.y, at: [0, 0], aside: -1.14 },
   { id: 'ridge', name: 'Shore', x: -86, z: 140, at: [0, 0] },
-  { id: 'ship', name: 'Ship', x: 0, z: 10, y: 128, at: [0, 200] },
+  // Starboard console leaves the middle of the cabin open to the glass.
+  { id: 'ship', name: 'Ship', x: 0, z: 10, y: 128, at: [0, 200], aside: -1.35 },
 ];
 const ABORT_FOR = 30; // seconds after liftoff the red button still works
 const SCORCH = 44; // nobody watches ignition from closer than this
@@ -170,6 +173,7 @@ export class LaunchSite {
   }
 
   get onboard() { return this.spot.id === 'ship'; }
+  get movingFloor() { return this.onboard || this.spot.id === 'deck'; }
 
   // Compress the climb to the local sky volume. Keep the window, control
   // surface and floor in one frame, independent of headset orientation.
@@ -234,19 +238,22 @@ export class LaunchSite {
     if (this.onboard) return this.spot.stand.y;
     return this.spot.id === 'deck' ? this.liftY : terrainHeight(x, z);
   }
-  // Keep a walking (or leaning) player inside the railings.
-  hold(player, head) {
-    if (this.onboard) {
-      v.copy(head).sub(this.spot.stand).applyAxisAngle(Y, -this.spot.yaw);
-      w.set(clamp(v.x, -.48, .48) - v.x, 0, clamp(v.z, -.24, .34) - v.z);
-      player.position.add(w.applyAxisAngle(Y, this.spot.yaw));
-      return;
-    }
-    if (this.spot.id !== 'deck') return;
-    this.root.worldToLocal(v.copy(head));
-    const dx = clamp(v.x, DECK.x - DECK.w + 0.3, DECK.x + DECK.w - 0.3) - v.x;
-    const dz = clamp(v.z, DECK.z - DECK.d + 0.3, DECK.z + DECK.d - 0.3) - v.z;
-    if (dx || dz) player.position.add(w.set(dx, 0, dz).applyAxisAngle(Y, SITE_YAW));
+  // Clip only requested stick/key travel, in the frame of the moving floor.
+  // A real step or lean can cross a limit. Always allow zero displacement
+  // and motion back inside, without pushing the tracking origin around.
+  limitWalk(head, delta) {
+    const ship = this.onboard;
+    const yaw = ship ? this.spot.yaw : SITE_YAW;
+    const local = (ship ? this.cabin.root : this.lift).worldToLocal(v.copy(head));
+    delta.applyAxisAngle(Y, -yaw);
+    // Cabin walls are at ±2.1 m, the rear hatch at +1.5 m and the window
+    // frame at -1.45 m. Leave room to lean over the instruments.
+    const halfWidth = ship ? 1.85 : DECK.w - .25;
+    const front = ship ? -1.32 : -DECK.d + .25;
+    const back = ship ? 1.25 : DECK.d - .25;
+    delta.x = clamp(delta.x, Math.min(0, -halfWidth - local.x), Math.max(0, halfWidth - local.x));
+    delta.z = clamp(delta.z, Math.min(0, front - local.z), Math.max(0, back - local.z));
+    delta.applyAxisAngle(Y, yaw);
   }
   get tooClose() {
     return !this.onboard && (this.spot.id !== 'deck' || this.liftY < 40) && Math.hypot(this.eyeAt.x - PAD.x, this.eyeAt.z - PAD.z) < SCORCH;

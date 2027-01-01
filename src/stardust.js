@@ -159,8 +159,20 @@ export function createCabin() {
   map.colorSpace = T.SRGBColorSpace;
   map.repeat.x = -1;
   map.offset.x = 1;
+  // A player at the glass can look almost straight up or down. Wrap
+  // the panorama past both sides of the window and close both poles.
+  // Keep the same horizon at eye level, using most of the texture detail
+  // near the horizon and progressively less toward the poles.
+  const radius = 193, eyeY = 1.65;
+  const dome = new T.SphereGeometry(radius, 48, 12, Math.PI - .14, Math.PI + .28);
+  const { position, uv } = dome.attributes;
+  const horizon = .56;
+  for (let i = 0; i < position.count; i++) {
+    const y = position.getY(i) / radius;
+    uv.setY(i, horizon + y * (y < 0 ? horizon : 1 - horizon));
+  }
   const earth = new T.Mesh(
-    new T.CylinderGeometry(193, 193, 320, 56, 1, true, Math.PI - 1.48, 2.96),
+    dome,
     new T.MeshBasicMaterial({
       map,
       side: T.BackSide,
@@ -170,7 +182,7 @@ export function createCabin() {
       depthWrite: false,
     }),
   );
-  earth.position.y = -18;
+  earth.position.y = eyeY;
   earth.renderOrder = -5;
   root.add(earth);
   // A sparse field of distant beacons, restricted to the upper sky.
@@ -178,8 +190,9 @@ export function createCabin() {
   const stars = [],
     tint = [];
   for (let i = 0; i < 820; i++) {
-    const a = (rnd() - 0.5) * 2.5;
-    stars.push(149 * Math.sin(a), rnd() * 107 - 9, -149 * Math.cos(a));
+    const a = (rnd() - .5) * Math.PI;
+    const y = rnd() * 1.1 - .1, r = 149 * Math.sqrt(1 - y * y);
+    stars.push(r * Math.sin(a), 149 * y, -r * Math.cos(a));
     const b = 0.14 + 0.85 * rnd() ** 3;
     tint.push(b * 0.78, b * 0.85, b);
   }

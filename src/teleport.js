@@ -250,7 +250,8 @@ export class Teleport {
       !hand.pointer.visible ||
       !xr.isPresenting ||
       xr.getSession()?.visibilityState !== 'visible' ||
-      ix.world?.launch?.onboard || ix.hands.some((h) => h.plunger)
+      // The terrain arc cannot target the moving cabin or lift floor.
+      ix.world?.launch?.movingFloor || ix.hands.some((h) => h.plunger)
     ) {
       this.cancel();
       return false;

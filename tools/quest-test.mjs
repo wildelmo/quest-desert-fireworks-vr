@@ -128,6 +128,8 @@ try {
     const moveGrip = async (worldPoint) => {
       const pose = await remote('get_transform', { device: right });
       const shift = worldPoint.clone().sub(r.grip.getWorldPosition(new THREE.Vector3()));
+      // Controller poses are in tracking space, even after a travel turn.
+      shift.applyQuaternion(player.quaternion.clone().invert());
       const position = new THREE.Vector3().copy(pose.position).add(shift);
       await remote('set_transform', {device:right,position});
       await step();
@@ -206,6 +208,53 @@ try {
     await lookAt(panelPoint(.21, -.17));
     await select();
     checks.shipView = launch.onboard && launch.cabin.root.visible && player.position.y > 120;
+    // Use actual tracked steps. A head clamp can appear correct at first,
+    // then pull the whole room along on the following animation frame.
+    const basePose = (await remote('get_transform', { device: 'headset' })).position;
+    const eyes = () => window.__app.camera.getWorldPosition(new THREE.Vector3());
+    const flat = v => v.clone().setY(0);
+    const walkRoom = async (delta) => {
+      const offset = flat(delta).applyQuaternion(player.quaternion.clone().invert());
+      const position = offset.add(basePose);
+      await remote('set_transform', { device: 'headset', position });
+      await step(4);
+    };
+    const cabin = launch.cabin.root, shipOrigin = flat(player.position);
+    const shipEyes = eyes();
+    launch.start();
+    launch.state = 'flight';
+    launch.flight = { t: 5, v: 60, y: 200, z: 0, pitch: 0 };
+    const toGlass = new THREE.Vector3(0, 0, -1.4).applyQuaternion(cabin.quaternion);
+    await walkRoom(toGlass);
+    checks.walkToGlass = flat(player.position).distanceTo(shipOrigin) < .001 &&
+      flat(eyes().sub(shipEyes)).distanceTo(toGlass) < .01 &&
+      cabin.worldToLocal(eyes()).z < -1.3 && cabin.position.y > 128;
+    await walkRoom(new THREE.Vector3());
+    checks.leaveGlass = flat(eyes()).distanceTo(flat(shipEyes)) < .01;
+    launch.abort();
+    await lookAt(panelPoint(0, -.17));
+    await select();
+    checks.towerView = launch.spot.id === 'deck';
+    const liftOrigin = flat(player.position), liftEyes = eyes();
+    const towardDesk = new THREE.Vector3(-.35, 0, -.41).applyQuaternion(desk.root.quaternion);
+    await walkRoom(towardDesk);
+    const handHome = r.grip.getWorldPosition(new THREE.Vector3());
+    await moveGrip(tip(desk.leverHandle));
+    await button(right, 1, 1);
+    await step();
+    checks.towerReach = r.plunger === desk.leverHandle && flat(player.position).distanceTo(liftOrigin) < .001 &&
+      flat(eyes().sub(liftEyes)).distanceTo(towardDesk) < .01;
+    await button(right, 1, 0);
+    await step();
+    await moveGrip(handHome);
+    // Lean up to the rail while the lift is climbing, then step back.
+    launch.liftWait = 0;
+    const rail = new THREE.Vector3(-1.48, 0, 0).applyQuaternion(launch.root.quaternion);
+    await walkRoom(rail);
+    checks.leanAtRail = flat(player.position).distanceTo(liftOrigin) < .001 &&
+      flat(eyes().sub(liftEyes)).distanceTo(rail) < .01 && launch.liftV > 0;
+    await walkRoom(new THREE.Vector3());
+    checks.leaveRail = flat(eyes()).distanceTo(flat(liftEyes)) < .01;
     await lookAt(panelPoint(-.206, -.17));
     await select();
     checks.homeView = launch.spot.id === 'camp' && !launch.cabin.root.visible && player.position.y < 1;

@@ -450,6 +450,13 @@ export class Interactions {
     }
   }
 
+  // Only artificial locomotion observes the lift and cabin boundaries.
+  walk(delta) {
+    const { launch } = this.world;
+    if (launch.movingFloor) launch.limitWalk(this.camera.getWorldPosition(_v4), delta);
+    this.player.position.add(delta);
+  }
+
   // Jump to a launch viewing spot, facing the rocket with the console in
   // reach. A headset needs this frame's head pose, so update() does the move.
   travel(id) {
@@ -1216,8 +1223,7 @@ export class XRHand {
         _v1.y = 0; _v1.normalize();
         _v2.crossVectors(_v1, UP).negate(); // left
         const speed = 3.0;
-        ix.player.position.addScaledVector(_v1, -ay * speed * dt);
-        ix.player.position.addScaledVector(_v2, -ax * speed * dt);
+        ix.walk(_v1.multiplyScalar(-ay).addScaledVector(_v2, -ax).multiplyScalar(speed * dt));
         comfort.setLocomotion(mag);
       }
     } else if (this.handedness === 'right') {
@@ -1554,7 +1560,7 @@ export class DesktopControls {
     if (_v1.lengthSq() > 0) {
       this.follow = null;
       this.atStand = false;
-      ix.player.position.addScaledVector(_v1.normalize().applyAxisAngle(UP, this.yaw), speed * dt);
+      ix.walk(_v1.normalize().applyAxisAngle(UP, this.yaw).multiplyScalar(speed * dt));
     }
     this.syncView();
     const hit = this.hasPointer ? this.target() : null;

@@ -53,9 +53,12 @@ change views during the flight.
 - **Camp** gives you the wide view. The desktop controls are on the lakeshore.
 - **Pad** puts you behind the blast wall, close enough to see the flame trench.
 - **Tower** takes a slow lift up to the nose, 128 meters above the pad. Choose
-  Tower again to go straight up. The lift descends to the arms for the catch.
+  Tower again to go straight up. The controls are inside the rail on your right.
+  The lift descends to the arms for the catch. Use the console to leave the
+  lift. Ground teleporting is disabled while you ride.
 - **Shore** looks across the lake toward the launch pad from the far bank.
 - **Ship** gives you a level cockpit view with a compressed climb into space.
+  In VR the console is to your right. Walk forward to look out the window.
   The payload bursts twice after separation. Tap the window or point through it
   and press the trigger to fire extra shells. Switch to Tower to watch the catch.
 - **Base** is the small key above Abort. It puts you under the engines.

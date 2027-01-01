@@ -156,12 +156,37 @@ try {
     player.updateMatrixWorld(true);
     const head = camera.getWorldPosition(new THREE.Vector3());
     checks.deckFloor = L.floorAt(head.x, head.z) > 90 && player.position.y > 90;
-    player.position.x += 30;
-    player.updateMatrixWorld(true);
-    L.hold(player, camera.getWorldPosition(head));
-    player.updateMatrixWorld(true);
-    const inside = L.lift.worldToLocal(camera.getWorldPosition(head));
-    checks.railings = Math.abs(inside.x) < 9.5 && Math.abs(inside.z) < 2.6;
+    // All of the console (including its base and handles) belongs on
+    // the lift. Check actual vertices in lift space, not just the anchor.
+    const { DECK } = await import('./src/launch-models.js');
+    L.console.root.updateWorldMatrix(true, true);
+    L.lift.updateWorldMatrix(true, false);
+    const toLift = L.lift.matrixWorld.clone().invert();
+    const corner = new THREE.Vector3();
+    let clearance = Infinity;
+    L.console.root.traverse(mesh => {
+      if (!mesh.isMesh) return;
+      const verts = mesh.geometry.attributes.position;
+      for (let i = 0; i < verts.count; i++) {
+        corner.fromBufferAttribute(verts, i).applyMatrix4(mesh.matrixWorld).applyMatrix4(toLift);
+        clearance = Math.min(clearance, DECK.w - Math.abs(corner.x), DECK.d - Math.abs(corner.z));
+      }
+    });
+    checks.deskInside = Number.isFinite(clearance) && clearance > .5;
+    const walkTo = (frame, x, z) => {
+      const dest = frame.localToWorld(new THREE.Vector3(x, 0, z));
+      ix.walk(dest.sub(camera.getWorldPosition(head)).setY(0));
+      return frame.worldToLocal(camera.getWorldPosition(head));
+    };
+    const desk = L.console.root;
+    checks.walkUp = [-.445, .352, .55].every(x => {
+      const p = walkTo(desk, x, .45);
+      return Math.abs(p.x - x) < .001 && Math.abs(p.z - .45) < .001;
+    });
+    checks.railings = [-1, 1].every(s => {
+      const p = walkTo(L.lift, s * 30, s * 30);
+      return Math.abs(p.x - s * (DECK.w - .25)) < .001 && Math.abs(p.z - s * (DECK.d - .25)) < .001;
+    });
     // pointing at the screen picks a place
     const ray = new THREE.Raycaster(), face = L.console.screen;
     const hit = (x, y) => {
@@ -198,6 +223,19 @@ try {
     ix.travel('ship');
     step(.2, null, false);
     checks.safeSeat = L.cabin.root.visible && !L.tooClose && player.position.y === 128;
+    const cabin = L.cabin.root;
+    const front = walkTo(cabin, 0, -5);
+    checks.atWindow = Math.abs(front.x) < .001 && front.z < -1.2 && front.z > -1.45;
+    // A lean beyond the stick stop must not get snapped back by unrelated
+    // side motion. Only the requested movement should be applied.
+    const lean = cabin.localToWorld(new THREE.Vector3(.2, 1.65, -1.5));
+    const sideStep = new THREE.Vector3(.1, 0, 0).applyQuaternion(cabin.quaternion);
+    const requested = sideStep.clone();
+    L.limitWalk(lean, sideStep);
+    checks.noRecentering = sideStep.distanceTo(requested) < .001;
+    const rear = walkTo(cabin, 5, 5);
+    checks.cabinWalls = rear.x < 2 && rear.x > 1.5 && rear.z < 1.5 && rear.z > 1;
+    walkTo(cabin, 0, 0);
     checks.loadHeart = L.choosePayload(0) && L.start() && !L.choosePayload(2);
     step(55, () => L.payloadFired === 1, false);
     checks.orbit = L.state === 'coast' && L.onboard && L.payload === 0 && L.cabin.earth.material.opacity === 1 &&
@@ -209,6 +247,14 @@ try {
     renderer.render(scene, camera);
     peak.cabin = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles };
     checks.cabinBudget = peak.cabin.calls <= 70 && peak.cabin.triangles < 110000;
+    // From a close lean, rays through the top, bottom and sides of the
+    // opening must still see the orbital panorama, never the desert below.
+    const windowEye = cabin.localToWorld(new THREE.Vector3(0, 1.65, -1.4));
+    checks.fullWindow = [[0, 1.18], [0, 2.55], [-1.5, 1.9], [1.5, 1.9]].every(([x, y]) => {
+      const glass = cabin.localToWorld(new THREE.Vector3(x, y, -1.69));
+      ray.set(windowEye, glass.sub(windowEye).normalize());
+      return ray.intersectObject(L.cabin.earth, false).length > 0;
+    });
     checks.noDoubleFire = !L.firePayload();
     step(1, null, false);
     checks.extraPayload = L.firePayload();

@@ -366,18 +366,20 @@ renderer.setAnimationLoop((timestamp) => {
   // jumps (teleports) still snap at full lerp speed.
   camera.getWorldPosition(_headWorld);
   world.launch.ride(dt);
-  world.launch.hold(player, _headWorld);
-  // Smooth walking has the same world boundary as teleportation.
-  const edge = TERRAIN_SIZE / 2 - 1;
-  player.position.x += clamp(_headWorld.x, -edge, edge) - _headWorld.x;
-  player.position.z += clamp(_headWorld.z, -edge, edge) - _headWorld.z;
-  clearArch(_headWorld.x, _headWorld.z, player);
+  // On the lift and in the ship, follow the floor vertically. Horizontal
+  // room-scale motion belongs to the headset, even when leaning over a rail.
+  if (!world.launch.movingFloor) {
+    const edge = TERRAIN_SIZE / 2 - 1;
+    player.position.x += clamp(_headWorld.x, -edge, edge) - _headWorld.x;
+    player.position.z += clamp(_headWorld.z, -edge, edge) - _headWorld.z;
+    clearArch(_headWorld.x, _headWorld.z, player);
+  }
   const targetY = world.launch.floorAt(_headWorld.x, _headWorld.z) + interactions.floorOffset;
   let dy = (targetY - player.position.y) * Math.min(1, dt * 12);
   if (Math.abs(targetY - player.position.y) < 2) {
     dy = clamp(dy, -2.2 * dt, 2.2 * dt);
   }
-  if (world.launch.spot.id === 'deck' || world.launch.onboard) dy = targetY - player.position.y; // ride the lift exactly
+  if (world.launch.movingFloor) dy = targetY - player.position.y; // ride the lift exactly
   player.position.y += dy;
 
   // floor-reference fallback: if the runtime refused 'local-floor', head
