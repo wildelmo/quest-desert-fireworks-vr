@@ -2,6 +2,7 @@
 // together. No per-star CPU updates or independent render passes.
 import * as T from 'three';
 import { CELL } from './particles.js';
+import { traceArch } from './echo-shore.js';
 import { randRange as rnd } from './utils.js';
 
 const V = T.Vector3,
@@ -397,22 +398,36 @@ function orbitBreak(fw, p, eye, compact) {
   });
 }
 
+const SKIP_DRAG = 0.105;
+
+// Sweep the same curved flight we submit to the GPU. A straight chord can
+// miss the underside of the arch, especially on the final rising arc.
+export function skipArc(start, end, duration, gravity) {
+  const k = dTime(duration, SKIP_DRAG);
+  const vel = end.clone().sub(start);
+  vel.y += (9.81 * gravity * (duration - k)) / SKIP_DRAG;
+  vel.divideScalar(k);
+  const prev = start.clone(), next = new V();
+  const steps = Math.ceil(duration * 20);
+  for (let i = 1; i <= steps; i++) {
+    at(next, start, vel, duration * i / steps, SKIP_DRAG, gravity);
+    if (traceArch(prev, next)) return null;
+    prev.copy(next);
+  }
+  return { start, end, vel, duration, gravity };
+}
+
 // All contacts come from one throw. Build a single GPU arc at each bounce,
 // then replay the three launch points in reverse with the same intervals.
-export function starSkip(fw, { path, centers }, design) {
+export function starSkip(fw, { arcs, replies }, design) {
   const { audio, pool } = fw;
-  const hits = path.slice(1, 4);
-  const lead = Math.min(0.73, 0.31 + path[0].distanceTo(hits[0]) * 0.016);
-  const times = [0, lead, lead + 0.8, lead + 1.52, lead + 2.33];
+  const hits = replies.map((arc) => arc.start);
+  const times = [0];
+  for (const arc of arcs) times.push(times.at(-1) + arc.duration);
   const q = new V(),
     v = new V();
-  function arc(start, end, duration, gravity, scale) {
-    const t = fw.time,
-      d = 0.105,
-      k = dTime(duration, d);
-    const vel = end.clone().sub(start);
-    vel.y += (9.81 * gravity * (duration - k)) / d;
-    vel.divideScalar(k);
+  function arc({ start, vel, duration, gravity }, scale) {
+    const t = fw.time, d = SKIP_DRAG;
     pool.trails.add(start, vel.x, vel.y, vel.z, t, duration, brass, ice, 0.37, 1.44, d, gravity, 0.05);
     let j = 0;
     pool.spawn(147, (i) => {
@@ -512,7 +527,7 @@ export function starSkip(fw, { path, centers }, design) {
         particle(pool, i, p, v, ice, 0.54, t + (j < 75 ? 0 : 0.068), 1.64, 0.056 * h, 0, 1.09, 8);
       } else {
         const speed = rnd(0.6, 3.2) * h;
-        v.set(Math.cos(a) * speed - 0.73, rnd(1.3, 5.7) * Math.sqrt(h), Math.sin(a) * speed);
+        v.set(Math.cos(a) * speed, rnd(1.3, 5.7) * Math.sqrt(h), Math.sin(a) * speed);
         const life = rnd(0.5, 0.91) * Math.sqrt(h);
         if (j < 164) pool.trails.add(p, v.x, v.y, v.z, t, life, ice, ivory, 0.26, 1.48, 0.76, 1.3, 0);
         particle(pool, i, p, v, j % 3 ? ice : ivory, 3.15, t, life, rnd(0.025, 0.092) * h, 1.3, 0.76, 10, 0.017);
@@ -523,10 +538,10 @@ export function starSkip(fw, { path, centers }, design) {
     const p = hits[index];
     // Return in the same rhythm. Send the last echo past the point of impact
     // so that the final shell stays in view from the beach.
-    const center = centers[index];
-    arc(p, center, 0.37, 1, 1.72);
+    const { end: center, duration } = replies[index];
+    arc(replies[index], 1.72);
     audio.play('lift', p, { gain: 0.32, rate: 1.32, refDistance: 4, send: 0.19, delayBySound: true });
-    fw.schedule(0.37, () => {
+    fw.schedule(duration, () => {
       const hue = [0xffba3f, design.a, design.b][index],
         base = color(hue);
       fw.flashes.flash(center, hue, 2100, 2.07, 1.6);
@@ -554,15 +569,15 @@ export function starSkip(fw, { path, centers }, design) {
       }
     });
   }
-  audio.play('swing', path[0], { gain: 0.44, rate: 1.17, refDistance: 6 });
-  arc(path[0], path[1], times[1], 1.05, 0.68);
+  audio.play('swing', arcs[0].start, { gain: 0.44, rate: 1.17, refDistance: 6 });
+  arc(arcs[0], 0.68);
   for (let i = 1; i <= 3; i++)
     fw.schedule(times[i], () => {
       hit(i - 1);
-      arc(path[i], path[i + 1], times[i + 1] - times[i], i === 3 ? 1.08 : 2.49, 1.03 + (i - 1) * 0.65);
+      arc(arcs[i], 1.03 + (i - 1) * 0.65);
     });
   fw.schedule(times[4], () => {
-    const p = path[4];
+    const p = arcs[3].end;
     fw.flashes.flash(p, 0x17ffce, 2630, 0.64);
     audio.play('cracker', p, { gain: 1.25, rate: 0.89, send: 0.55, refDistance: 12, delayBySound: true });
     pool.spawn(109, (i) => {
@@ -570,5 +585,5 @@ export function starSkip(fw, { path, centers }, design) {
       particle(pool, i, p, v, ice, 4, fw.time, 0.57, rnd(0.17, 0.42), 0.5, 0.8, 14, 0.043);
     });
   });
-  [2, 1, 0].forEach((j, i) => fw.schedule(times[4] + 0.16 + [0, 0.72, 1.52][i], () => reply(j)));
+  [2, 1, 0].forEach((j) => fw.schedule(times[4] + 0.16 + (times[3] - times[j + 1]), () => reply(j)));
 }

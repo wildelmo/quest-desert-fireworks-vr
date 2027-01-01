@@ -219,7 +219,8 @@ export function flameMesh() {
         float x = vUv.x, t = clamp(vUv.y, 0., 1.), L = uSize.y / uSize.x;
         float n = texture2D(uNoise, vec2(x * 0.28 + 0.13, t * L * 0.3 - uTime * 1.35)).x;
         float m = texture2D(uNoise, vec2(x * 0.6 - 0.31, t * L * 0.62 - uTime * 2.3)).x;
-        float w = 0.3 + 0.32 * sqrt(t);
+        float burnout = smoothstep(0.57, 1., t);
+        float w = (0.3 + 0.32 * sqrt(t)) * (1. - 0.62 * burnout);
         float edge = abs(x) + (n - 0.5) * (0.06 + 0.85 * t);
         float body = 1. - smoothstep(w * 0.55, w, edge);
         float core = (1. - smoothstep(w * 0.12, w * (0.95 - 0.55 * t), edge)) * (1. - smoothstep(0.3, 0.95, t + (m - 0.5) * 0.5));
@@ -230,7 +231,11 @@ export function flameMesh() {
         // no hard lid: the plume gathers inside the curtain
         float down = t * uSize.y;
         col *= 0.12 * smoothstep(1., 9., down) + 0.88 * smoothstep(8., 40., down + (n - 0.5) * 16. - x * x * 16.);
-        gl_FragColor = vec4(col * uPower * vSide, 1.);
+        // Noise can push the local flame past the end of the ribbon.
+        // Feather after tone mapping via additive source alpha, independent
+        // of noise, so even a white-hot tongue dies before the mesh edge.
+        float fade = (1. - smoothstep(.70, .995, t)) * (1. - smoothstep(.72, .99, abs(x)));
+        gl_FragColor = vec4(col * uPower * vSide, fade);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
@@ -291,7 +296,7 @@ function curtainMesh({ uNoise, uTime, uPower }) {
         vec3 col = mix(vec3(1.35, 0.92, 0.95), vec3(1.6, 0.62, 0.2), smoothstep(0.05, 0.55, t + (n - 0.5) * 0.3));
         col = (col + vec3(4.2, 3.6, 2.8) * exp(-t * 15.)) * gas;
         col *= smoothstep(0., 0.012, t) * (1. - smoothstep(0.35, 1., t + (m - 0.5) * 0.35));
-        gl_FragColor = vec4(col * uPower * 0.72, 1.);
+        gl_FragColor = vec4(col * uPower * 0.72, 1. - smoothstep(.70, .995, t));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
@@ -337,7 +342,9 @@ function discMesh(shared) {
         float body = 1. - smoothstep(0.25, 0.95, r + (n - 0.5) * 0.9);
         vec3 col = mix(vec3(1.2, 0.2, 0.03), vec3(1.7, 0.8, 0.25), clamp(m + 0.3 - r * 0.5, 0., 1.)) * body * (0.25 + m);
         col += vec3(1.5, 1.2, 0.85) * (1. - smoothstep(0., 0.5, r + (m - 0.5) * 0.4)) * (1. - vAt);
-        gl_FragColor = vec4(col * uPower * vOn * (0.62 - 0.35 * vAt), 1.);
+        // End-on slices use the same soft boundary at the rim and tail.
+        float fade = (1. - smoothstep(.66, .99, r)) * (1. - smoothstep(.62, 1.12, vAt));
+        gl_FragColor = vec4(col * uPower * vOn * (0.62 - 0.35 * vAt), fade);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,

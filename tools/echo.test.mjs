@@ -5,7 +5,7 @@ import { Conductor } from '../src/conductor.js';
 import { starSkip } from '../src/echo.js';
 import { FireworksSystem } from '../src/fireworks.js';
 import { terrainHeight } from '../src/terrain.js';
-import { ARCH, clearArch, traceArch } from '../src/echo-shore.js';
+import { ARCH, clearArch, sparkLife, traceArch } from '../src/echo-shore.js';
 import { onLake } from '../src/playa.js';
 import { skipPath } from '../src/star-drop.js';
 
@@ -89,19 +89,41 @@ for (const [index, name, tail, time, points, ribbons] of [
   });
 }
 
-test('a low toss crosses water three times, clears the arch and answers in reverse', () => {
+test('each skip keeps the throw bearing with small, unbiased deflection', () => {
+  const origin = new Vector3(.2, 1.4, -1);
+  for (const angle of [-45, -20, 0, 20, 45]) {
+    const a = angle * Math.PI / 180;
+    const dir = new Vector3(Math.sin(a), 0, -Math.cos(a));
+    for (const speed of [4, 10, 14]) {
+      for (const spin of [0, .5, 1]) {
+        const route = skipPath(origin, dir.clone().multiplyScalar(speed), () => spin);
+        assert.ok(route, `no skip at ${angle} degrees, speed ${speed}, spin ${spin}`);
+        for (const [i, arc] of route.arcs.entries()) {
+          const bearing = arc.vel.clone().setY(0).normalize();
+          assert.ok(bearing.dot(dir) > .999);
+          const side = bearing.x * -dir.z + bearing.z * dir.x;
+          if (i === 0 || spin === .5) assert.ok(Math.abs(side) < 1e-6);
+          else assert.ok(side * (spin - .5) > 0);
+          if (i < 3) assert.ok(onLake(arc.end.x, arc.end.z));
+        }
+        for (const { start, vel, duration, gravity } of [...route.arcs, ...route.replies]) {
+          assert.equal(sparkLife(...start, ...vel, duration, gravity, .105), duration);
+        }
+      }
+    }
+  }
+});
+
+test('a low toss crosses water three times and answers in reverse', () => {
   const start = new Vector3(0.2, 1.4, -1);
   assert.equal(skipPath(start, new Vector3(0.1, 0, -0.1)), null);
   assert.equal(skipPath(start, new Vector3(0, 0, 8)), null);
   assert.equal(skipPath(start, new Vector3(0, 8, 0)), null);
   const route = skipPath(start, new Vector3(-4, 1, -8));
-  const { path } = route;
+  const path = [route.arcs[0].start, ...route.arcs.map(arc => arc.end)];
   start.set(40, 1, 80);
   assert.equal(path[0].x, 0.2);
   for (const p of path.slice(1, 4)) assert.ok(onLake(p.x, p.z));
-  const segment = path[4].clone().sub(path[3]).setY(0);
-  const toGate = new Vector3(ARCH.x - path[3].x, 0, ARCH.z - path[3].z);
-  assert.ok(segment.length() > toGate.length() && segment.normalize().dot(toGate.normalize()) > 0.999);
   assert.ok(clearArch(ARCH.x, ARCH.z));
   for (const x of [-18.8, 21.8]) {
     assert.ok(!clearArch(ARCH.x + x * Math.cos(ARCH.yaw), ARCH.z - x * Math.sin(ARCH.yaw)));
@@ -138,6 +160,17 @@ function local(u, y, depth) {
   const c = Math.cos(ARCH.yaw), s = Math.sin(ARCH.yaw);
   return new Vector3(ARCH.x + c*u + s*depth, y, ARCH.z - s*u + c*depth);
 }
+
+test('falling sparks and trails stop at sandstone but cross the open arch', () => {
+  const top = local(0, 65, 0);
+  const t = sparkLife(...top, 0, -10, 0, 5, 1, .2);
+  const hit = traceArch(top, local(0, 0, 0));
+  const k = -Math.expm1(-.2 * t) / .2;
+  const last = top.y - 10 * k - 9.81 * (t - k) / .2;
+  assert.ok(t < 5 && last > hit.point.y && last - hit.point.y < 1.5);
+  const from = local(0, 4, 45), vel = local(0, 4, -45).sub(from);
+  assert.equal(sparkLife(...from, ...vel, 1.5, 0, .2), 1.5);
+});
 
 test('continuous rock sweeps resolve both faces, the western shelves and the roof but leave the opening clear', () => {
   for (const [x, h] of [[-52, 1], [-37, 10], [-18, 18], [0, 31], [20, 11]]) {

@@ -73,20 +73,18 @@ export class FinaleShow {
     this.cues = [];         // frozen copy the QA harness reads
     this.soundBudget = null;
 
-    // mortar battery: an arc of pads out in the dunes north of camp,
-    // 60-90 m from the campsite so the breaks fill the sky, not the lap
+    // Both rows face camp across the open eastern half of the lake. Leave
+    // the western end clear for the falling waterfall stars as well as lifts.
     this.pads = [];
     for (let i = 0; i < 9; i++) {
-      const x = 6 - 44 + i * 11 + randRange(-2.5, 2.5);
-      const z = -72 - Math.abs(i - 4) * 2.5 + randRange(-6, 6);
+      const x = 5 + i * 7.5 + randRange(-1.2, 1.2);
+      const z = -80 + i * 2.3 + randRange(-1.5, 1.5);
       this.pads.push(new THREE.Vector3(x, terrainHeight(x, z), z));
     }
-    // the pontoon row (pads 9-13): five nearer pads for mines and fan
-    // comets — the low band that keeps the space under the shells alive.
-    // (The detonator wire still lands on pads[4]; 0-8 are untouched.)
+    // Pontoons 9–13 carry the mines and crossing fans.
     for (let i = 0; i < 5; i++) {
-      const x = 6 - 30 + i * 15 + randRange(-2, 2);
-      const z = -48 - Math.abs(i - 2) * 2 + randRange(-1.5, 1.5);
+      const x = 9 + i * 8.5 + randRange(-.85, .85);
+      const z = -55 + i * 3.5 + randRange(-1, 1);
       this.pads.push(new THREE.Vector3(x, terrainHeight(x, z), z));
     }
   }
@@ -255,6 +253,12 @@ export class FinaleShow {
    *  ~60-90 particles per comet: the cheapest way to keep the low band
    *  alive. Alternating lean across adjacent pads weaves the lattice. */
   _fan(t, padIdx, n, spreadDeg, leanDeg, o = {}) {
+    // Tilt the whole fan when its westernmost comet could cross the arch
+    // silhouette from camp. Include the full angle jitter and longest flight.
+    const travel = (o.speed ?? 34) * -Math.expm1(-.35 * (o.flightT ?? 1.75)) / .35;
+    const room = this.pads[padIdx].x + 4;
+    const west = THREE.MathUtils.radToDeg(Math.asin(Math.min(1, room / travel)));
+    leanDeg = Math.max(leanDeg, spreadDeg / 2 + 1.5 - west);
     for (let k = 0; k < n; k++) {
       const a = THREE.MathUtils.degToRad(
         leanDeg + (n > 1 ? (k / (n - 1) - 0.5) * spreadDeg : 0) + randRange(-1.5, 1.5));

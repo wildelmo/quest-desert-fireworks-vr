@@ -2,6 +2,7 @@
 // behind it. Build that sweep in the vertex shader, separately for each eye.
 // One shared strip, no history textures or frame-dependent accumulation.
 import * as THREE from 'three';
+import { sparkLife } from './echo-shore.js';
 
 const VERT = /* glsl */ `
   attribute vec4 origin;   // xyz, birth
@@ -114,6 +115,7 @@ export class TrailPool {
   }
 
   add(pos, vx, vy, vz, birth, life, color, tip, seconds, power, drag, gravity, ground) {
+    life = sparkLife(pos.x, pos.y, pos.z, vx, vy, vz, life, gravity, drag);
     const i = this.cursor;
     const seed = Math.random();
     this.data.array.set(

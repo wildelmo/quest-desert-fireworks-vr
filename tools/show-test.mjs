@@ -159,6 +159,24 @@ const r = await page.evaluate(async () => {
   prof.soundDemoted = show.soundBudget?.demoted ?? -1;
   out.soundDemotionRan = !!show.soundBudget && show.soundBudget.maxPlaysPerSec <= 25;
 
+  // Exercise the real velocities after all cue randomness, including fans
+  // and delayed breaks. Catch an obstructed view even if a shell misses.
+  const { sparkLife, traceArch } = await import('./src/echo-shore.js');
+  const camp = new THREE.Vector3(4, 1.65, -2.8);
+  const shot = fireworks._fireShot, burst = fireworks.burst;
+  prof.shellHits = prof.hiddenBursts = prof.lifts = prof.breaks = 0;
+  fireworks._fireShot = function (pos, vel, color, size, opts, ...rest) {
+    const { flightT, gravity, drag } = opts;
+    prof.lifts++;
+    if (sparkLife(...pos, ...vel, flightT, gravity, drag) < flightT) prof.shellHits++;
+    return shot.call(this, pos, vel, color, size, opts, ...rest);
+  };
+  fireworks.burst = function (pos, ...args) {
+    prof.breaks++;
+    if (traceArch(camp, pos)) prof.hiddenBursts++;
+    return burst.call(this, pos, ...args);
+  };
+
   // ---- 4) opening actually launches shells (events -> scheduled bursts) ----
   waitGame(8);
   out.zapArrived = show.sparkRun === null;
@@ -179,6 +197,10 @@ const r = await page.evaluate(async () => {
       nextRender += 15;
     }
   }
+  fireworks._fireShot = shot;
+  fireworks.burst = burst;
+  out.liftsClearRock = prof.lifts > 500 && prof.shellHits === 0;
+  out.breaksClearRock = prof.breaks > 400 && prof.hiddenBursts === 0;
   prof.maxTrailSlots = maxTrails;
   out.trailsBounded = maxTrails > 0 && maxTrails <= pool.trails.capacity;
   out.showEnded = show.running === false;

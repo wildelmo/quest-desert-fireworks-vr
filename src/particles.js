@@ -20,6 +20,7 @@
 //    with an ignition pop at the changeover, like real two-composition stars.
 
 import * as THREE from 'three';
+import { sparkLife } from './echo-shore.js';
 import { TrailPool } from './trails.js';
 
 // Atlas layout: 4 columns x 2 rows of 256px cells.
@@ -428,6 +429,7 @@ export class ParticlePool {
    */
   set(i, px, py, pz, vx, vy, vz, r, g, b, birth, life, size, gravity, drag, twinkle,
     cell, stretch, spin, shiftT, r2, g2, b2) {
+    if (twinkle >= 0) life = sparkLife(px, py, pz, vx, vy, vz, life, gravity, drag);
     const p = this.aPos.array, v = this.aVel.array, c = this.aColor.array;
     const c2 = this.aColor2.array, t = this.aTiming.array, m = this.aMisc.array;
     const sh = this.aShape.array;

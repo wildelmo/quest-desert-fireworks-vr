@@ -54,7 +54,7 @@ change views during the flight.
 - **Pad** puts you behind the blast wall, close enough to see the flame trench.
 - **Tower** takes a slow lift up to the nose, 128 meters above the pad. Choose
   Tower again to go straight up. The lift descends to the arms for the catch.
-- **Ridge** puts you next to the tracking dish above the hangars.
+- **Shore** looks across the lake toward the launch pad from the far bank.
 - **Ship** gives you a level cockpit view with a compressed climb into space.
   The payload bursts twice after separation. Tap the window or point through it
   and press the trigger to fire extra shells. Switch to Tower to watch the catch.
@@ -132,8 +132,9 @@ rim light up in that color. Each ball returns to its seat after a launch or miss
 - On **desktop or touch**, tap a ball and then the cup. The camera follows the
   burst and eases back to your previous view. Drag to take control at any point.
 
-For **Star Skipping**, throw a ball low across the water. It skips three times,
-curves through Echo Arch, then fires a volley from the splash points in reverse.
+For **Star Skipping**, throw a ball low across the water. It follows your throw
+for three skips with a little sideways scatter, then fires a volley from the
+splash points in reverse order.
 The color of the ball sets the first two bursts. For a seated throw, hold Grip,
 aim toward the lake and press the trigger. On desktop or touch, tap a ball and
 then the water. Give the ripples a moment before throwing another.

@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from '../lib/BufferGeometryUtils.js';
 import { print, star, lettering } from './stand.js';
 import { terrainHeight } from './terrain.js';
-import { starSkip } from './echo.js';
-import { ARCH, traceArch } from './echo-shore.js';
+import { skipArc, starSkip } from './echo.js';
+import { traceArch } from './echo-shore.js';
 import { LAKE_Y, onLake } from './playa.js';
 import { clamp, randRange } from './utils.js';
 
@@ -194,10 +194,9 @@ function cabinet(scene) {
   return { rack, ring };
 }
 
-// The initial heading and strength come from the hand. Once a stone
-// reaches water it bends toward the lit opening. Plan before committing,
-// so a weak toss or a shot into dry ground still falls normally.
-export function skipPath(start, heading) {
+// The hand (or the aiming ray) sets the heading for the entire skip.
+// Plan only at release, so a missed lake or a blocked throw stays physical.
+export function skipPath(start, heading, random = Math.random) {
   const speed = Math.hypot(heading.x, heading.z);
   if (
     !Number.isFinite(speed + heading.y) ||
@@ -217,47 +216,43 @@ export function skipPath(start, heading) {
     first.addScaledVector(dir, 0.75);
     distance += 0.75;
   }
-  const gate = new THREE.Vector3(ARCH.x, surface, ARCH.z);
-  const inbound = gate.clone().sub(first);
-  if (inbound.length() < 15) return null;
-  const reach = Math.min(10, inbound.length() * 0.24);
-  inbound.normalize();
-  // Approach roughly perpendicular to the arch to keep off the pillars.
-  const approach = new THREE.Vector3(-Math.sin(ARCH.yaw), 0, -Math.cos(ARCH.yaw));
-  if (inbound.dot(approach) < 0.48) return null;
-  // Bow across the opening so a throw from the stand reads as three
-  // distinct splashes even when the player is looking down its path.
-  const across = new THREE.Vector3(-inbound.z, 0, inbound.x);
-  const second = first
-    .clone()
-    .addScaledVector(inbound, reach)
-    .addScaledVector(across, reach * 0.63);
-  const third = first
-    .clone()
-    .addScaledVector(inbound, reach * 2.15)
-    .addScaledVector(across, reach * 0.52);
-  if (![second, third].every((p) => onLake(p.x, p.z))) return null;
-  const end = gate.clone().addScaledVector(gate.clone().sub(third).normalize(), 5).setY(8.5);
-  // Fan the replies across the thrower's view and keep them this side
-  // of the arch. The third spark answers first.
-  const view = third.clone().sub(start).setY(0).normalize();
-  const right = new THREE.Vector3(-view.z, 0, view.x);
-  const centers = [1, 0, -1].map((side, i) =>
-    third
-      .clone()
-      .addScaledVector(view, Math.min(14, third.distanceTo(gate) * 0.65))
-      .addScaledVector(right, side * 16)
-      .setY([22, 26, 17][i])
-  );
-  // Don't assist a throw across a pillar. A blocked throw stays physical.
-  const path = [start.clone(), first, second, third, end];
-  for (let i = 1; i < path.length; i++) {
-    if (traceArch(path[i - 1], path[i])) return null;
+  const origin = start.clone();
+  const lead = Math.min(.73, .31 + origin.distanceTo(first) * .016);
+  const approach = skipArc(origin, first, lead, 1.05);
+  if (!approach) return null;
+
+  // Each impact can scatter a couple of degrees either way. Always measure
+  // from the release bearing, so a little spin can't turn into a U-turn.
+  const side = new THREE.Vector3(-dir.z, 0, dir.x);
+  const drift = [0, 1, 2].map(() => (random() - .5) * .08);
+  const stride = clamp(speed * 1.1, 6, 16);
+  const hop = (from, length, i) => from.clone()
+    .addScaledVector(dir, length).addScaledVector(side, length * drift[i]);
+
+  // On a short stretch of water, shorten the hops instead of steering them.
+  for (let length = stride; length >= 3; length *= .75) {
+    const second = hop(first, length, 0);
+    const third = hop(second, length * .8, 1);
+    if (!onLake(second.x, second.z) || !onLake(third.x, third.z)) continue;
+    const end = hop(third, length * .7, 2).setY(8.5);
+    const arcs = [approach, skipArc(first, second, .8, 2.49), skipArc(second, third, .72, 2.49),
+      skipArc(third, end, .81, 1.08)];
+    if (arcs.some(arc => !arc)) continue;
+
+    // Spread the answering shells around the throw. Pull a blocked reply
+    // toward its own splash, checking the vertical route as well.
+    const replies = [first, second, third].map((hit, i) => {
+      const center = third.clone().addScaledVector(dir, length).addScaledVector(side, (1 - i) * length);
+      for (const fraction of [1, .5, 0]) {
+        const target = hit.clone().lerp(center, fraction).setY([22, 26, 17][i]);
+        const arc = skipArc(hit, target, .37, 1);
+        if (arc) return arc;
+      }
+      return null;
+    });
+    if (replies.every(Boolean)) return { arcs, replies, view: dir };
   }
-  for (let i = 0; i < centers.length; i++) {
-    if (traceArch(path[i + 1], centers[i])) centers[i].copy(path[i + 1]).y += 13;
-  }
-  return { path, centers, view };
+  return null;
 }
 
 export class StarDrop {

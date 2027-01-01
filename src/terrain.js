@@ -25,10 +25,7 @@ export function terrainHeight(x, z) {
     const channel = smoothstep(37, 60, x) * (1 - smoothstep(14, 38, Math.abs(z + 12)));
     return h * (1 - channel);
   }
-  // A level crest for the tracking station and the ridge overlook.
-  if (z > -86 || x < -20 || x > 125) return h;
-  const r = Math.hypot((x - 47) / 60, (z + 129) / 43);
-  return r < 1 ? h + (26 - h) * (1 - smoothstep(.62, 1, r)) : h;
+  return h;
 }
 
 function dunes(x, z) {

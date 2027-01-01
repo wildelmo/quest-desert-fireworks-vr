@@ -543,7 +543,7 @@ function createMountains() {
   // Two jagged silhouette rings at different distances.
   const group = new THREE.Group();
   const washU = { value: new THREE.Color(0, 0, 0) };
-  const make = (radius, baseH, varH, color, seed) => {
+  const make = (radius, footRadius, baseH, varH, color, seed) => {
     const rand = mulberry32(seed);
     const N = 1080;
     const positions = [];
@@ -559,15 +559,17 @@ function createMountains() {
       heights.push(Math.max(2, h));
       positions.push(a);
     }
+    // Sink each range underneath the one in front. From the tower and
+    // during a burn, a vertical skirt exposes its flat bottom against sky.
+    const foot = footRadius / radius, low = -74;
     const verts = [];
     for (let k = 0; k < N; k++) {
       const a0 = positions[k], a1 = positions[k + 1];
       const x0 = Math.cos(a0) * radius, z0 = Math.sin(a0) * radius;
       const x1 = Math.cos(a1) * radius, z1 = Math.sin(a1) * radius;
       const h0 = heights[k], h1 = heights[k + 1];
-      // two triangles: base(-20) to peaks
-      verts.push(x0, -20, z0, x1, -20, z1, x0, h0, z0);
-      verts.push(x1, -20, z1, x1, h1, z1, x0, h0, z0);
+      verts.push(x0 * foot, low, z0 * foot, x1 * foot, low, z1 * foot, x0, h0, z0);
+      verts.push(x1 * foot, low, z1 * foot, x1, h1, z1, x0, h0, z0);
     }
     const geo = new THREE.BufferGeometry();
     const posAttr = new Float32Array(verts);
@@ -603,8 +605,8 @@ function createMountains() {
     mesh.renderOrder = -7;
     return mesh;
   };
-  group.add(make(1250, 32, 68, 0x35253a, 5));
-  group.add(make(950, 16, 38, 0x1c192b, 11));
+  group.add(make(1250, 810, 32, 68, 0x35253a, 5));
+  group.add(make(950, 300, 16, 38, 0x1c192b, 11));
   return { group, washU };
 }
 

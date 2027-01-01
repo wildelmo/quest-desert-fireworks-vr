@@ -214,7 +214,9 @@ try {
     checks.extraPayload = L.firePayload();
     ix.travel('ridge');
     step(.2, null, false);
-    checks.disembark = !L.cabin.root.visible && player.position.y > 20 && player.position.y < 30;
+    checks.disembark = !L.cabin.root.visible && L.spot.id === 'ridge' &&
+      player.position.distanceTo(L.spot.stand) < .01 && Math.abs(player.position.y) < 1 &&
+      !scene.getObjectByName('Tracking dish');
     L.abort();
     checks.prism = L.choosePayload(2) && L.firePayload();
     ix.travel('camp');
@@ -224,6 +226,36 @@ try {
     checks.rateOn = !document.querySelector('#fps').hidden;
     ix.onRate();
     checks.rateOff = document.querySelector('#fps').hidden;
+    // Render just the side plume against black. At both thrust settings
+    // the core must be lit and the ribbon must finish in darkness, even
+    // when the moving noise would otherwise expose the last row of pixels.
+    const plume = new THREE.Mesh(L.flame.geometry, L.flame.material);
+    plume.frustumCulled = false;
+    const testScene = new THREE.Scene();
+    testScene.background = new THREE.Color(0);
+    testScene.add(plume);
+    const target = new THREE.WebGLRenderTarget(64, 128);
+    const pixels = new Uint8Array(64 * 128 * 4);
+    const u = plume.material.uniforms;
+    u.uFrom.value.set(0, 0, 0);
+    u.uAxis.value.set(0, -1, 0);
+    u.uPower.value = 1;
+    checks.plumeTapers = true;
+    renderer.setRenderTarget(target);
+    for (const [width, length] of [[41, 105], [15, 52]]) {
+      const cam = new THREE.OrthographicCamera(-width/2, width/2, 0, -length, .1, 500);
+      cam.position.z = 150;
+      u.uSize.value.set(width, length);
+      for (const time of [10.7, 12, 61.8, 63]) {
+        u.uTime.value = time;
+        renderer.render(testScene, cam);
+        renderer.readRenderTargetPixels(target, 0, 0, 64, 128, pixels);
+        const red = (y) => pixels.slice(y * 256, (y + 2) * 256).filter((_, i) => i % 4 === 0);
+        checks.plumeTapers &&= Math.max(...red(0)) <= 1 && Math.max(...red(64)) > 60;
+      }
+    }
+    renderer.setRenderTarget(null);
+    target.dispose();
     return { checks, peak, compiled: renderer.info.programs.filter((q) => !known.has(q.cacheKey)).map((q) => q.cacheKey.slice(0, 60)) };
   });
   console.log(JSON.stringify(out, null, 2));

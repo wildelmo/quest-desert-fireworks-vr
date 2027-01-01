@@ -171,6 +171,64 @@ export function traceArch(from, to) {
   return { point: ray.at(distance, new THREE.Vector3()), normal, fraction: distance / length };
 }
 
+// Thousands of sparks can be born against a pillar in one frame. Bake a
+// one-metre shell of the same mesh once, so only physical shots, skips and
+// teleports need triangle tests. Pad each cell by half a spark step.
+const gridMin = rock.boundingBox.min.clone().floor().addScalar(-1);
+const gridSize = rock.boundingBox.max.clone().ceil().sub(gridMin).addScalar(1);
+const { x: nx, y: ny, z: nz } = gridSize;
+const surface = new Uint8Array(nx * ny * nz);
+function bakeSurface() {
+  const tri = new THREE.Triangle(), cell = new THREE.Box3(), bounds = new THREE.Box3();
+  for (let i = 0; i < index.length; i += 3) {
+    tri.set(vertices[index[i]], vertices[index[i + 1]], vertices[index[i + 2]]);
+    for (const v of [tri.a, tri.b, tri.c]) v.sub(gridMin);
+    bounds.setFromPoints([tri.a, tri.b, tri.c]).expandByScalar(.25);
+    const lo = bounds.min.floor(), hi = bounds.max.floor();
+    for (let z = lo.z; z <= hi.z; z++) for (let y = lo.y; y <= hi.y; y++) {
+      for (let x = lo.x; x <= hi.x; x++) {
+        const j = x + nx * (y + ny * z);
+        if (surface[j]) continue;
+        cell.min.set(x - .25, y - .25, z - .25);
+        cell.max.set(x + 1.25, y + 1.25, z + 1.25);
+        if (cell.intersectsTriangle(tri)) surface[j] = 1;
+      }
+    }
+  }
+}
+bakeSurface();
+
+// Limit the existing GPU fade once on spawn, with no per-frame checks.
+export function sparkLife(x, y, z, vx, vy, vz, life, gravity, drag) {
+  const { min, max } = rock.boundingBox;
+  if (x + Math.min(0, vx) * life > max.x || x + Math.max(0, vx) * life < min.x) return life;
+  const d = Math.max(drag, .0001);
+  const k = -Math.expm1(-d * life) / d;
+  const dx = vx * k, dz = vz * k;
+  if (x + Math.min(0, dx) > max.x || x + Math.max(0, dx) < min.x ||
+      z + Math.min(0, dz) > max.z || z + Math.max(0, dz) < min.z) return life;
+  const g = 9.81 * gravity / d;
+  if (g >= 0 && Math.min(y, y + vy * k - g * (life - k)) > max.y) return life;
+
+  // Each velocity component is monotone under linear drag. Bound the
+  // displacement per step by its largest endpoint speed and integrate
+  // with the same closed form as the shaders, using one exponential.
+  const endVy = vy * (1 - d * k) - 9.81 * gravity * k;
+  const speed = Math.max(Math.abs(vx), Math.abs(vy), Math.abs(vz), Math.abs(endVy));
+  const steps = Math.max(1, Math.ceil(life * speed * 2));
+  const dt = life / steps, step = -Math.expm1(-d * dt) / d;
+  let s = 0;
+  for (let i = 0; i <= steps; i++, s += (1 - d * s) * step) {
+    const ix = Math.floor(x + vx * s - gridMin.x);
+    if (ix < 0 || ix >= nx) continue;
+    const iz = Math.floor(z + vz * s - gridMin.z);
+    if (iz < 0 || iz >= nz) continue;
+    const iy = Math.floor(y + vy * s - g * (i * dt - s) - gridMin.y);
+    if (iy >= 0 && iy < ny && surface[ix + nx * (iy + ny * iz)]) return Math.max(.001, (i - .5) * dt);
+  }
+  return life;
+}
+
 // Elevation angles in hundredths of a degree. 141 radial maxima from the
 // Aravaipa valley, 65–126 degrees true, derived from Mapzen Terrain Tiles.
 // The dome is at sample 73, on the near shoulder for visibility in VR.

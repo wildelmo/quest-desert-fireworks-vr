@@ -3,7 +3,7 @@ import * as THREE from 'three';
 
 export const VIEWS = ['camp', 'bunker', 'deck', 'ridge', 'ship'];
 export const PAYLOADS = ['Heart', 'Orbit', 'Prism'];
-export const LABELS = { camp: 'Camp', bunker: 'Pad', deck: 'Tower', ridge: 'Ridge', ship: 'Ship', foot: 'Base' };
+export const LABELS = { camp: 'Camp', bunker: 'Pad', deck: 'Tower', ridge: 'Shore', ship: 'Ship', foot: 'Base' };
 export const W = 1280,
   H = 520;
 const ivory = '#ffe9c2',
@@ -199,7 +199,7 @@ export function paintPanel(g, site, lines, hover, ready) {
   rect(x - 102, y, 204, 2, 0, '#57d1cb');
   rect(x, y - 102, 2, 204, 0, '#57d1cb');
   if (site.canFly) {
-    // Use the same coordinate frame as the joystick, even on the ridge.
+    // Use the same coordinate frame as the joystick, even on the far shore.
     const mark = landingMark(back, site.console.root.rotation.y - site.root.rotation.y);
     lamp(x + mark.x * 92, y + mark.y * 92, 9, mark.distance < 3.6 ? aqua : gold);
   } else lamp(x, y, 6, aqua);

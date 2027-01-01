@@ -7,7 +7,7 @@ import { clamp, randRange, smoothstep } from './utils.js';
 import { WIND } from './wind.js';
 import { CELL } from './particles.js';
 import { siteUniforms, siteMaterial, boosterModel, shipModel, towerModel, armModel,
-  enginesModel, liftModel, yardModels, lampModel, dishModel,
+  enginesModel, liftModel, yardModels, lampModel,
   SHIP_BASE, STACK_H, TOWER_X, FIN_Y, BUNKER, DECK } from './launch-models.js';
 import { CloudPool, flameMesh, engineGlow } from './launch-fx.js';
 import { stepAscent, startReturn, stepReturn, MOUNT_Y, CATCH_Y, COUNT_FROM, IGNITION,
@@ -32,7 +32,7 @@ export const SPOTS = [
   { id: 'foot', name: 'Base', x: -8, z: 18, at: [0, 0] },
   { id: 'bunker', name: 'Pad', x: BUNKER[0], z: BUNKER[1], at: [5, 0] },
   { id: 'deck', name: 'Tower', x: DECK.x - DECK.w + .32, z: DECK.z - DECK.d + .32, y: DECK.y, at: [0, 0], aside: -1 },
-  { id: 'ridge', name: 'Ridge', x: -110, z: 112, at: [0, 0] },
+  { id: 'ridge', name: 'Shore', x: -86, z: 140, at: [0, 0] },
   { id: 'ship', name: 'Ship', x: 0, z: 10, y: 128, at: [0, 200] },
 ];
 const ABORT_FOR = 30; // seconds after liftoff the red button still works
@@ -55,8 +55,6 @@ export class LaunchSite {
     this.ship = shipModel(shipMat);
     this.booster.rotation.order = this.ship.rotation.order = 'YXZ';
     this.tower = towerModel(plain);
-    this.dish = dishModel(plain);
-    root.add(this.dish);
     this.payload = 1;
     this.cabin = createCabin();
     scene.add(this.cabin.root);
@@ -339,8 +337,6 @@ export class LaunchSite {
     this.throttle = 0;
     this.clock += dt;
     this[this.state + 'Phase'](dt);
-    this.root.worldToLocal(this.focus(w));
-    this.dish.quaternion.setFromUnitVectors(Y, w.sub(this.dish.position).normalize());
     this.shine(dt, time);
     this.listen(dt, time);
     this.clouds.update(dt, this.eyeAt, WIND);

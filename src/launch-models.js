@@ -369,36 +369,6 @@ function rangeBuildings(k) {
     k.light(BUNKER[0]+side*3,3.21,BUNKER[1]-1.72,.28,.32,.26);
     k.beam([BUNKER[0]+side*2.6,1.87,BUNKER[1]-1.8],[BUNKER[0]+side*2.6,1.87,BUNKER[1]+1.5],.12,GOLD);
   }
-  // Feet extend into the hillside on the downhill side of the rail.
-  k.beam([-124,27,93],[-104,27,93],.14,GOLD);
-  for(let x=-124;x<=-104;x+=4) k.box(x,23,93,.14,8,.14,DARK);
-  k.box(-119,27,85,14,8,12,INK);
-  k.light(-119,29,91.03,12,1,.09);
-  k.add(new THREE.CylinderGeometry(2,3,10,12).translate(-119,35,85),IVORY);
-}
-
-// A dish built around its local +Y axis so it can track both stages.
-export function dishModel(material) {
-  const k=new Kit();
-  const profile=[[0,0],[4,.42],[8,1.7],[12,3.9]].map(p=>new THREE.Vector2(...p));
-  k.add(new THREE.LatheGeometry(profile,24),[.65,.59,.56]);
-  for (const [r,y] of [[4,.42],[8,1.7]]) {
-    k.add(new THREE.TorusGeometry(r,.095,3,20).rotateX(Math.PI/2).translate(0,y,0),GOLD);
-  }
-  k.add(new THREE.TorusGeometry(12,.21,4,24).rotateX(Math.PI/2).translate(0,3.9,0),GOLD);
-  for(let i=0;i<8;i++){
-    const a=i*Math.PI/4, x=11.9*Math.cos(a), z=11.9*Math.sin(a);
-    // Back trusses stop short of the concave skin.
-    k.beam([0,-1.35,0],[x,3.26,z],.24,DARK);
-    k.beam([x,3.26,z],[x,3.92,z],.19,RUST);
-    if(i%2===0)k.beam([x,3.8,z],[0,10,0],.14,IVORY);
-  }
-  k.box(0,10,0,1.52,1.5,1.52,RUST);
-  k.light(0,11,0,.58,.48,.58,[2,.05,.025]);
-  const dish=k.build(material,'Tracking dish');
-  dish.scale.setScalar(.83);
-  dish.position.set(-119,40,85);
-  return dish;
 }
 
 // One arm, hinged at the tower's face. side = +1 reaches along the near side.
@@ -544,7 +514,6 @@ export function lampModel(time, crew, resolution) {
     const a=i*Math.PI/12;
     lamp(x+10.8*Math.cos(a),2+10.8*Math.sin(a),-3.25,1,.51,.14);
   }
-  for (let i=0; i<9; i++) lamp(-125+i*1.5,29.8,91.25,1,.55,.23);
   for (let i=0; i<10; i++) lamp(TOWER_X-6.9,14.6*i+.45,6.8,1,.32,.08);
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));

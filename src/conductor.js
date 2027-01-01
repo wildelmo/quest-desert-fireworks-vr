@@ -450,11 +450,15 @@ export function setupStage(ix, director, enterCamp, exit) {
       ix.player.updateMatrixWorld();
       return;
     }
-    camera.fov = narrow ? 96 : showing ? 84 : 70;
+    camera.fov = narrow ? 96 : showing ? 82 : 70;
     camera.rotation.set(narrow ? 0.46 : showing ? 0.49 : 0.37, 0, 0);
     camera.updateProjectionMatrix();
     ix.player.position.set(narrow ? 6 : 4, 0, narrow ? 3 : -2.8);
-    ix.player.rotation.set(0, -0.025, 0);
+    // Frame the show between the arch and the tower on widescreen.
+    // On phones, spend the narrower horizontal field on the shells.
+    const center = world.show.pads[camera.aspect >= 1.6 ? 1 : camera.aspect >= 1.25 ? 3 : 4];
+    const eye = ix.player.position;
+    ix.player.rotation.set(0, showing ? Math.atan2(eye.x - center.x, eye.z - center.z) : -0.025, 0);
     ix.player.updateMatrixWorld();
   }
   return {
