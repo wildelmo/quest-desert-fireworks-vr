@@ -168,6 +168,8 @@ function attractStart() {
   if (!attract.enabled) return;
   for (const ball of world.starDrop.balls) world.starDrop.reset(ball);
   world.starDrop.skipReady = 0;
+  world.visitors.enabled = false;
+  world.visitors.reset();
   stage.leave();
   overlay.classList.remove('hidden');
   overlay.inert = false;
@@ -182,6 +184,7 @@ function attractStart() {
   title.enter();
 }
 function enter() {
+  world.visitors.enabled = true;
   if (attract.active) {
     title.leave();
     attract.active = false;
@@ -193,13 +196,22 @@ function enter() {
   startAudio();
 }
 
+const headset = document.documentElement.classList.contains('headset');
 async function checkVR() {
+  let supported = false;
   try {
-    if (navigator.xr && await navigator.xr.isSessionSupported('immersive-vr')) {
-      btnVR.hidden = false;
-      btnDesktop.classList.remove('primary');
-    }
-  } catch { /* desktop and touch remain available */ }
+    supported = !!navigator.xr && await navigator.xr.isSessionSupported('immersive-vr');
+  } catch { /* Access may be blocked by the browser. */ }
+  if (supported) {
+    btnVR.hidden = false;
+    btnDesktop.classList.remove('primary');
+  } else if (headset && !document.querySelector('#actions').hidden) {
+    // Keep the one entry point available for a retry after access changes.
+    btnVR.hidden = false;
+    document.querySelector('#error').textContent = window.isSecureContext
+      ? 'VR isn’t available yet. Check headset access, then try Enter VR again.'
+      : 'Open this game over HTTPS to enter VR.';
+  }
 }
 checkVR();
 

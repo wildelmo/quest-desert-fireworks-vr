@@ -70,8 +70,7 @@ export function canLand(ix, target) {
   for (const block of world.landingObstacles) {
     if ((x - block.x) ** 2 + (z - block.z) ** 2 < block.radius ** 2) return false;
   }
-  world.stand.rack.worldToLocal(v.copy(target));
-  if (Math.abs(v.x) < 1.46 && Math.abs(v.z - 0.06) < 0.77) return false;
+  if (world.camp.blocked(target)) return false;
   for (const item of ix.fireworks.items) {
     if (item.state === 'planted' && target.distanceToSquared(item.root.position) < 0.16) return false;
   }

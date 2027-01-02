@@ -121,6 +121,7 @@ export class Conductor {
     const drag = echo ? (echo.orbit ? 1.63 : 1.88) : 0.35;
     const gravity = echo ? 1 : 0.9;
     const flightT = echo ? (echo.orbit ? 1.04 : 1.36) : 0.88 + clamp((goal.y - pad.y) / 120, 0, 0.65);
+    if (!target && !drawing) this.world.visitors?.aim(origin,ray,effect.a,flightT);
     const aimTime = target ? flightT * 0.42 : flightT;
     const k = -Math.expm1(-drag * aimTime) / drag;
     const velocity = goal.clone().sub(pad);

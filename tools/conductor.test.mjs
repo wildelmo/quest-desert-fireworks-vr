@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Color, Scene, Vector3 } from 'three';
+import { Visitors } from '../src/visitors.js';
+import { Color, Scene, Vector3, Vector4 } from 'three';
 import { Conductor, EFFECTS } from '../src/conductor.js';
 import { SkyPen, writeBurst } from '../src/skywriting.js';
 import { TrailPool } from '../src/trails.js';
@@ -38,6 +39,53 @@ function setup() {
   };
   return { director, step, shots, world };
 }
+
+test('the lights answer a tight volley once, reflect the color and clear for the show', () => {
+  const { director, world, step } = setup();
+  const lake = {
+    uVisitors: { value: Array.from({ length:3 }, () => new Vector4()) },
+    uSignal: { value: new Color() },
+  };
+  const sounds = [], replies = [];
+  const pool = { spawn: (n, fill) => { for (let i=0;i<n;i++) fill(i); },
+    set: (...spark) => replies.push(spark) };
+  const radio = { play: name => sounds.push(name) };
+  const v = world.visitors = new Visitors(new Scene(), lake, pool, radio, new Vector3(), () => !world.show.running);
+  const ray = new Vector3(-3,18,-114).sub(eye).normalize();
+  assert.equal(v.call(), false);
+  v.enabled = true;
+  const tick = seconds => {
+    for(let i=0;i<Math.round(seconds*40);i++) v.update(.025,i/40);
+  };
+  director.launch(eye, ray, 'left');
+  tick(6);
+  for(let i=0;i<3;i++) {
+    step(i+6);
+    assert.equal(v.mesh.visible,false);
+    director.launch(eye,ray,'left');
+    tick(1);
+  }
+  assert.equal(v.mesh.visible,true);
+  assert.equal(v.call(),false);
+  assert.deepEqual(sounds,['receiver']);
+  tick(3);
+  assert.equal(replies.length,0);
+  tick(1);
+  assert.equal(replies.length,144);
+  assert.equal(lake.uSignal.value.getHex(),EFFECTS[0].a);
+  assert.ok(lake.uVisitors.value.every(p=>p.w>0));
+  world.show.running=true;
+  tick(.1);
+  assert.equal(v.mesh.visible,false);
+  assert.ok(lake.uVisitors.value.every(p=>p.w===0));
+  assert.equal(v.call(),false);
+  world.show.running=false;
+  tick(76);
+  assert.equal(v.mesh.visible,true);
+  tick(31);
+  assert.equal(v.mesh.visible,false);
+  assert.ok(lake.uVisitors.value.every(p=>p.w===0));
+});
 
 function impact({ pad, dir, flightT, speed, drag, gravity }) {
   const k = (1 - Math.exp(-drag * flightT)) / drag;

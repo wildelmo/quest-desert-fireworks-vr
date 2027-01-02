@@ -106,6 +106,25 @@ button:active {
   visibility: hidden;
   pointer-events: none;
 }
+/* Quest Browser uses both desktop and mobile window sizes. */
+.headset #utilities,
+.headset #actions > :not(#btn-vr),
+.headset #overlay .foot {
+  display: none;
+}
+.headset #menu #actions {
+  width: clamp(248px, 30vw, 420px);
+  margin-top: clamp(24px, 5vh, 52px);
+}
+.headset #btn-vr {
+  height: clamp(62px, 10vh, 92px);
+  font-size: clamp(21px, 2vw, 30px);
+  gap: 14px;
+}
+.headset #btn-vr svg {
+  width: 1.38em;
+  height: 1.38em;
+}
 #menu {
   position: relative;
 }

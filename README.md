@@ -27,8 +27,8 @@ supports Meta Quest, desktop browsers and touch screens.
   followed by a blue shell that breaks into a wave of 32 flowers between two gold
   chrysanthemums. Add your own shots during the performance. The controls fade
   after four seconds of inactivity. Move the pointer or tap to bring them back.
-- **Enter VR** appears in a WebXR browser on a secure origin. The headset starts
-  at the stand with a torch in reach. Point an empty hand up and squeeze
+- **Enter VR** is the only menu button in Quest Browser. Desktop browsers keep
+  the full menu, including VR when available. You start beside the trailer. Point an empty hand up and squeeze
   either trigger to launch. Hold to sweep out a volley. **A** selects the next
   effect, **X** the previous one and **B** starts or stops the show.
   Hold the right stick forward to aim a teleport. Twist your wrist to turn
@@ -101,7 +101,15 @@ drawing. Try recording a loop, then layer a second shape over the first in anoth
   Release to launch. Tap **Draw** again to return to regular shots. **D** toggles
   drawing and **Escape** cancels it.
 
-## The Desert Bloom stand
+## The Desert Bloom campsite
+
+![The fire ring and folding chairs beside the Desert Bloom trailer](docs/desert-bloom.jpg)
+
+Listen for three bursts of static. To tune in right away, turn around at camp,
+point an empty hand at the radio on the cooler and tap the trigger. Look over
+the water between Echo Arch and the observatory. Try firing a colored shell
+at the lights and watch for a reply. In **Free play**, three shots at that
+part of the sky within five seconds will also call them in.
 
 ![Four tin toy rockets and a pinwheel above the Desert Bloom counter](docs/stand.jpg)
 
@@ -150,7 +158,7 @@ uses smaller bursts and skips the secondary effect to leave room for the display
 ## The lake show
 
 Press **B** on Quest or choose **Watch show**. You can also push down the handle
-on the wooden plunger box to the right of camp. A spark races along the wire and
+on the raised plunger box to the right of camp. A spark races along the wire and
 the show opens with twin fans over the lake. Press **B** again to stop it.
 
 The two-and-a-half-minute show mixes different colors and shapes within each

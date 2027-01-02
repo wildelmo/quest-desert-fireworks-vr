@@ -8,7 +8,14 @@ const site = await serveTestSite(3185);
 let browser;
 try {
   browser = await launchTestBrowser();
-  const page = await browser.newPage({ viewport: { width: 500, height: 300 } });
+  const page = await browser.newPage({
+    userAgent: 'Mozilla/5.0 (X11; Linux x86_64; Quest 3) AppleWebKit/537.36 (KHTML, like Gecko) OculusBrowser/39.2.0.0.56.754450099 Chrome/136.0.7103.177 VR Safari/537.36',
+    viewport: { width: 500, height: 300 },
+  });
+  const checkMenu = async () => {
+    await page.locator('#btn-vr').waitFor({state:'visible'});
+    assert.deepEqual(await page.locator('button:visible').evaluateAll(list=>list.map(b=>b.id)), ['btn-vr']);
+  };
   page.setDefaultTimeout(90000);
   const errors = [];
   page.on('pageerror', (e) => {
@@ -30,6 +37,7 @@ try {
   `,
   });
   await page.goto(site.base + '/?stats=1');
+  await checkMenu();
   await page.click('#btn-vr');
   await page.waitForFunction(
     () =>
@@ -92,6 +100,10 @@ try {
       await remote('set_select_value', { device: right, value: 0 });
       await step();
     };
+    await lookAt(world.camp.radio);
+    checks.radioAim = hand('right')._overSpot === 'Tune radio';
+    await select();
+    checks.radio = world.visitors.mesh.visible && world.visitors.age>0;
     const pen = hand('right').pen;
     const beforeDraw = director.shots;
     await lookAt(new THREE.Vector3(-5, 10, -18));
@@ -442,6 +454,7 @@ try {
   await page.waitForFunction(
     () => !window.__app.renderer.xr.isPresenting && !document.querySelector('#overlay').inert
   );
+  await checkMenu();
   for (const [name, ok] of Object.entries(result)) assert.equal(ok, true, name);
   assert.deepEqual(errors, []);
   console.log('PASS: Quest 3 stereo, Touch controls, grabs, show, directed teleport and return to title.');

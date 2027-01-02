@@ -112,9 +112,9 @@ function makeSandNormalMap() {
       const patch = Math.max(0, Math.sin(TAU * (v * 3) + Math.sin(TAU * u * 2)) * 0.7 + 0.5);
       const ripple = Math.sin(TAU * (u * 23) + meander) * patch;
       // secondary faint set at a slight angle (cross-wind history)
-      const ripple2 = 0.3 * Math.sin(TAU * (u * 41 + v * 5) + 1.7);
-      const grain = (rand() - 0.5) * 0.38;
-      H[y * size + x] = ripple * 0.35 + ripple2 + grain;
+      const ripple2 = .11 * Math.sin(TAU * (u * 41 + v * 5) + meander * 1.4);
+      const grain = (rand() - 0.5) * 0.52;
+      H[y * size + x] = ripple * 0.19 + ripple2 + grain;
     }
   }
   const img = new Uint8ClampedArray(size * size * 4);
@@ -168,7 +168,7 @@ function injectGlitter(shader) {
           // exact gradient of h = 0.6 sin(wa) + 0.4 sin(wb)
           vec2 dnGrad = vec2(0.6 * ca + 0.168 * cb,
                              0.476 * ca * cos(dp.y * 0.61) + 0.452 * cb);
-          vec3 dnW = vec3(-dnGrad.x, 0.0, -dnGrad.y) * (0.22 * dnFade);
+          vec3 dnW = vec3(-dnGrad.x, 0.0, -dnGrad.y) * (0.115 * dnFade);
           normal = normalize(normal + mat3(viewMatrix) * dnW);
         }
       }`)

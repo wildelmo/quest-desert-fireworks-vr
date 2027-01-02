@@ -844,13 +844,19 @@ export class FinaleShow {
         run.sound?.setPosition(p);
         const pool = this.fw.pool;
         const px = p.x, py = p.y, pz = p.z;
+        // Keep a legible hot point all the way out to the pontoons.
+        // Two little falling embers trail it, using the same three slots.
+        const size = .035 + .0055*Math.hypot(px-4,pz);
+        let core = true;
         pool.spawn(3, (i) => {
+          if (core) {
+            core = false;
+            pool.set(i,px,py+.036,pz,0,.19,0,2.5,1.64,.67,time,.13,size*2,.12,1.4,0);
+            return;
+          }
           pool.set(i,
-            px + randRange(-0.02, 0.02), py + randRange(0, 0.03), pz + randRange(-0.02, 0.02),
-            randRange(-0.5, 0.5), randRange(0.2, 1.0), randRange(-0.5, 0.5),
-            1.4, 1.0, 0.4,
-            time, randRange(0.15, 0.4),
-            randRange(0.01, 0.022), 0.4, 2.4, 0);
+            px,py+.025,pz,randRange(-.74,.74),randRange(.4,1.6),randRange(-.74,.74),
+            1.8,.73,.19,time,randRange(.16,.38),size*randRange(.36,.79),.49,2.4,0);
         });
       }
     }

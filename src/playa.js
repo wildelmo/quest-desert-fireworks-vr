@@ -29,6 +29,8 @@ export function createPlaya(scene, pool, shore) {
     uniforms: { uTime, uLights, uTints, uNoise: { value: noise },
       uShore: { value: shore.map }, uWash: shore.wash,
       uArch: { value: new THREE.Vector4(ARCH.x, ARCH.z, Math.sin(ARCH.yaw), Math.cos(ARCH.yaw)) },
+      uVisitors: { value: Array.from({length:3},()=>new THREE.Vector4(0,0,0,0)) },
+      uSignal: { value:new THREE.Color() },
       uEngine: { value: new THREE.Vector4() }, uEngineTint: { value: new THREE.Color() } },
     vertexShader: /* glsl */ `
       varying vec3 vPos;
@@ -45,6 +47,8 @@ export function createPlaya(scene, pool, shore) {
       uniform vec3 uTints[8];
       uniform float uTime;
       uniform vec4 uEngine;
+      uniform vec4 uVisitors[3];
+      uniform vec3 uSignal;
       uniform vec3 uEngineTint;
 
       void main(){
@@ -63,7 +67,7 @@ export function createPlaya(scene, pool, shore) {
         vec3 c = texture2D(uNoise, uv * 0.067 + vec2(0.001,0.) * uTime).rgb;
         vec3 wave = (a * 0.44 + b * 0.38 + c * 0.18) - 0.5;
         vec3 reflected = reflect(-eye, normalize(vec3(wave.x * 0.31, 1., wave.y * 0.76)));
-        vec3 col = mix(vec3(0.009,0.014,0.035), vec3(0.115,0.089,0.155),
+        vec3 col = mix(vec3(0.009,0.014,0.035), vec3(0.088,0.073,0.126),
                        exp(-abs(reflected.y) * 8.)) + wave.z * 0.052;
         // Intersect the reflected ray with the arch plane. Both eyes and
         // moving viewpoints sample the same prelit stone, no mirror render.
@@ -80,7 +84,7 @@ export function createPlaya(scene, pool, shore) {
         float mask = smoothstep(0.,3.,t)*step(15.,pixel.x)*step(pixel.x,834.)*step(0.,pixel.y)*step(pixel.y,624.);
         col = mix(col,vec3(.016,.028,.068)+wave.z*.082+(vec3(.25,.25,.34)+.45*uWash)*rock.rgb,rock.a*.84*mask);
         float moon = reflected.x - .72 * reflected.z;
-        col += vec3(.88,.92,1.) * exp2(-moon*moon*240.) * max(0.,wave.y+.09)*step(reflected.z,0.);
+        col += vec3(.51,.56,.64) * exp2(-moon*moon*315.) * max(0.,wave.y+.09)*step(reflected.z,0.);
         for (int i = 0; i < 8; ++i) {
           if (uLights[i].w <= 0.) continue;
           vec3 l = uLights[i].xyz - vPos;
@@ -93,6 +97,16 @@ export function createPlaya(scene, pool, shore) {
           float glint = exp2(-dy*dy*2.1) * pow(max(0., 0.61 + wave.y*2.8), 4.);
           float energy = min(1.05, uLights[i].w / (380. + dot(l,l) * 0.055));
           col += uTints[i] * energy * stripe * (0.12 + glint * 2.25);
+        }
+        // The three lights share the same coordinates as their billboards.
+        if (uVisitors[0].w > 0.) {
+          for(int i=0; i<3; ++i) {
+            vec3 dir = normalize(uVisitors[i].xyz - vPos);
+            float az = length(normalize(dir.xz) - normalize(reflected.xz));
+            float dy = dir.y - reflected.y;
+            float shimmer = max(0.,wave.y*5.+.18);
+            col += uSignal * uVisitors[i].w * exp2(-az*az*3200.-dy*dy*14.) * (.042 + shimmer*shimmer*.93);
+          }
         }
         // Reflections of the hangar bays and tower lamps on the east bank.
         if (reflected.x > .5) {

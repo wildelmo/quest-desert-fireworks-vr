@@ -10,7 +10,7 @@ import { clamp } from './utils.js';
 import {
   renderEchoTail, renderBoom, renderCrackle, renderWhoosh, renderLift, renderFuseLoop,
   renderFountainLoop, renderPinwheelLoop, renderShot, renderTorchLoop,
-  renderWindLoop, renderThud, renderTick, renderDesertIR,
+  renderWindLoop, renderThud, renderTick, renderReceiver, renderDesertIR,
   renderFirecrackerLoop, renderCrackerPop, renderWaterfallLoop,
   renderRustle, renderCrunch,
   renderKnock, renderSwing, renderWhistle, renderCreak, renderRocketRoar, renderRocketCrackle, renderKlaxon,
@@ -179,6 +179,7 @@ export class AudioEngine {
     variants('torch', 1, (s) => renderTorchLoop(ctx, s));
     variants('wind', 1, (s) => renderWindLoop(ctx, s));
     variants('thud', 2, (s) => renderThud(ctx, s));
+    variants('receiver', 1, () => renderReceiver(ctx));
     variants('tick', 1, (s) => renderTick(ctx, s));
     // prop foley bank — the interaction layer plays these by name through
     // the same unknown-name-safe play() path

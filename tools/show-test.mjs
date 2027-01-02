@@ -61,6 +61,8 @@ const r = await page.evaluate(async () => {
   det.dragTo(new THREE.Vector3(bar.x, bar.y - det.travel * 1.5, bar.z));
   det.endGrab();
   out.firedAtBottom = det.armed === false;
+  out.gripClearsCollar = det.barWorldPos(new THREE.Vector3()).y - det.root.position.y > .37;
+  out.plungerHeight = bar.y > 1.02 && bar.y < 1.25;
   out.showRunning = show.running === true;
   out.sparkRunner = !!show.sparkRun;
   out.programDense = show.events.length > 90;

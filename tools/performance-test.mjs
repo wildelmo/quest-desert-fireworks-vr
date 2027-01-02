@@ -153,6 +153,15 @@ try {
       Math.max(...models.map((model) => model.geometry.index.count)) - toy(first).geometry.index.count;
     held.maxToyTriangles = held.triangles + extra / 3;
     checks.heldBudget = held.calls <= 78 && held.maxToyTriangles < 96000;
+    // Include the lights and the lake reflections while holding a shell.
+    const visitors = world.visitors;
+    checks.visitorsAwake = visitors.call();
+    visitors.update(5, fireworks.time);
+    renderer.render(scene, camera);
+    held.visitorCalls = renderer.info.render.calls;
+    held.visitorTriangles = renderer.info.render.triangles + extra / 3;
+    checks.visitorBudget = held.visitorCalls <= 78 && held.visitorTriangles < 96000 && lights() === 6;
+    visitors.reset();
     renderer.xr.dispatchEvent({ type: 'sessionend' });
     checks.restoreLights = lights() === desktopLights;
     renderer.setAnimationLoop(null);

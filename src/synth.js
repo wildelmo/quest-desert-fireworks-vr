@@ -959,6 +959,24 @@ export function renderThud(ctx, seed = 1) {
   return toBuffer(ctx, [M], sr);
 }
 
+// Shortwave squelch on an old portable. Three gates in a single band of
+// noisy static, each briefly catching a slipping heterodyne.
+export function renderReceiver(ctx) {
+  const sr=ctx.sampleRate, m=new Float32Array(Math.floor(sr*1.2));
+  const random=mulberry32(318);
+  let low=0, high=0, phase=0;
+  for(let i=0;i<m.length;i++) {
+    const t=i/sr, u=t%.4, n=random()*2-1;
+    low+=(n-low)*(1-Math.exp(-17000/sr));
+    high+=(low-high)*(1-Math.exp(-4600/sr));
+    phase+=TWO_PI*(1380-560*t+310*Math.sin(26*t)+140*n)/sr;
+    const gate=Math.min(1,u*120)*Math.exp(-u*10.2);
+    m[i]=gate*(low-high+.12*Math.sin(phase)*Math.sin(18*u));
+  }
+  normalize([m],.48);
+  return toBuffer(ctx,[m],sr);
+}
+
 export function renderTick(ctx, seed = 1) {
   const sr = ctx.sampleRate;
   const N = Math.floor(0.05 * sr);

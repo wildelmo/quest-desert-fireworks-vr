@@ -454,6 +454,7 @@ export class Interactions {
   walk(delta) {
     const { launch } = this.world;
     if (launch.movingFloor) launch.limitWalk(this.camera.getWorldPosition(_v4), delta);
+    else this.world.camp.limitWalk(this.camera.getWorldPosition(_v4), delta);
     this.player.position.add(delta);
   }
 
@@ -805,6 +806,10 @@ export class XRHand {
       }
       return;
     }
+    if (fromTrigger && target?.radio) {
+      this.pulse(this.ix.world.visitors.call() ? .65 : .14,65,1);
+      return;
+    }
     if (fromTrigger && target?.payload) {
       this.ix.world.launch.console.select(target.payload);
       this.pulse(0.35, 40, 2);
@@ -969,7 +974,7 @@ export class XRHand {
       const label = teleport ? (teleport.valid ? (teleport.pinned ? 'Release stick to go' : 'Grip pins • Release to go') : 'Trigger cancels') :
         this.pen.active ? 'Release to fire • Trigger cancels' :
         this.held?.orb ? (this.overCup ? 'Star Drop' : 'Cup or lake • Trigger to toss') :
-        this._overSpot ? (SPOT_NAMES[this._overSpot] ? 'Trigger to go there' : 'Trigger to load') :
+        this._overSpot === 'Tune radio' ? 'Trigger to tune' : this._overSpot ? (SPOT_NAMES[this._overSpot] ? 'Trigger to go there' : 'Trigger to load') :
         this._overExit ? 'Trigger to leave' :
         placeable(this.held) ? 'Aim down • Trigger to plant' :
         row ? 'Trigger • '+(right?'A':'X')+'  Light all' : focus ?
@@ -1128,7 +1133,7 @@ export class XRHand {
     const target=aiming ? pointed(this.ix,this.aim) : null;
     this._overExit=!!target?.exit;
     this._overHandle=this._consoleHandle(this.grip.getWorldPosition(_v1), target);
-    this._overSpot=this._overHandle ? null : target?.travel ?? target?.payload ?? null;
+    this._overSpot=this._overHandle ? null : target?.radio ? 'Tune radio' : target?.travel ?? target?.payload ?? null;
     if (this._overSpot || this._overHandle) best = null;
     if (!best && target?.item) {
       best=target.item;
@@ -1349,8 +1354,8 @@ export class DesktopControls {
     const extent = camera.aspect * Math.tan((camera.fov * Math.PI) / 360);
     const back = clamp((1 / extent - 0.87) * 2.45, 0, 3.94);
     this.pitch = -0.204 + 0.029 * back;
-    this.yaw = 0.05 - 0.006 * back;
-    player.position.set(-0.7, 0, 1.19 + back);
+    this.yaw = .17 - .026 * back;
+    player.position.set(-0.4, 0, 2.44 + back);
     this.cursor.set(0, 0);
     this.atStand = true;
     this.positionHand();
@@ -1438,6 +1443,10 @@ export class DesktopControls {
         if (this.ix.release(item, cup, skip) === 'air') this.follow = null;
         this.held = null;
       } else this.toggleGrab();
+      return;
+    }
+    if (!this.held && hit?.radio) {
+      this.ix.world.visitors.call();
       return;
     }
     if (!this.held && hit?.payload) {
@@ -1573,6 +1582,7 @@ export class DesktopControls {
     let msg = 'Choose a firework · Drag to look around';
     if (hit?.exit) msg = 'Exit to menu';
     else if (hit?.payload) msg = 'Load ' + hit.payload;
+    else if (!this.held && hit?.radio) msg = 'Tune the radio · Look over the lake';
     else if (hit?.travel) msg = 'Go to: ' + SPOT_NAMES[hit.travel];
     else if (this.held?.orb) msg = this.held.design.name + ' · Tap the cup to launch or the lake to skip';
     else if (this.held?.isTorch) msg = 'Torch · Touch a fuse or tap a firework';

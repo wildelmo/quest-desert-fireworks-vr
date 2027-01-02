@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Group, Quaternion, Euler, Vector2, Vector3 } from 'three';
 import { canLand, landRig, rayRoll, steer, traceArc, Teleport } from '../src/teleport.js';
+import { campFootprint } from '../src/camp.js';
 import { ARCH } from '../src/echo-shore.js';
 import { terrainHeight, TERRAIN_SIZE } from '../src/terrain.js';
 
@@ -83,18 +84,37 @@ test('landings exclude the stand, static obstacles, planted items and map edges'
   const rack = new Group();
   rack.position.set(-2, 0, -2);
   const ix = {
-    world: { stand: { rack }, landingObstacles: [{ x: 0, z: 2, radius: 0.7 }] },
+    world: { stand: { rack }, camp: campFootprint(rack), landingObstacles: [{ x: 0, z: 2, radius: 0.7 }] },
     fireworks: { items: [{ state: 'planted', root: { position: new Vector3(0, 0, -4) } }] },
   };
   assert.equal(canLand(ix, new Vector3(2, 0, -1)), true);
   for (const p of [
     rack.position,
+    new Vector3(-2, 0, -5),
+    new Vector3(-2, 0, -6.4),
     new Vector3(0, 0, 2),
     new Vector3(0, 0, -4),
     new Vector3(TERRAIN_SIZE / 2, 0, 0),
   ]) {
     assert.equal(canLand(ix, p), false);
   }
+});
+
+test('the rotated galley blocks a stick step without changing a tracked head pose', () => {
+  const rack = new Group();
+  rack.rotation.y = Math.PI / 2;
+  const camp = campFootprint(rack, [{ x: 2, z: 2, radius: .5 }]);
+  const head = new Vector3(.86, 1.65, 0);
+  const delta = new Vector3(-.08, 0, .05);
+  camp.limitWalk(head, delta);
+  assert.equal(delta.x, 0);
+  assert.equal(delta.z, .05);
+  assert.equal(head.x, .86);
+  assert.equal(camp.blocked(new Vector3(-4.32,0,0)),true);
+  assert.equal(camp.blocked(new Vector3(2,0,2)),true);
+  // Leaning past a boundary must leave an escape route.
+  camp.limitWalk(head.set(.77,1.65,0), delta.set(.08,0,0));
+  assert.equal(delta.x, .08);
 });
 
 test('a missing controller pose cancels, even with a valid destination and centered stick', () => {

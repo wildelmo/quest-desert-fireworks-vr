@@ -15,6 +15,8 @@ import { createPlaya } from './playa.js';
 import { createSky, createNightEnvMap, MOON_DIR } from './sky.js';
 import { FinaleShow } from './show.js';
 import { StarDrop } from './star-drop.js';
+import { Visitors } from './visitors.js';
+import { buildCamp } from './camp.js';
 import { buildStand } from './stand.js';
 import { batchShelf, setOnShelf } from './shelf.js';
 import { WIND, updateWind, windGust } from './wind.js';
@@ -105,7 +107,7 @@ function decalAtlas() {
 }
 
 class GroundDecals {
-  constructor(scene, capacity = 224) {
+  constructor(scene, capacity = 256) {
     this.capacity = capacity;
     this.staticCount = 0;
     this.cursor = 0;
@@ -212,9 +214,7 @@ class GroundDecals {
 }
 
 // ---------------------------------------------------------------------------
-// Flame sprite sheet — 8 procedural frames, so fire actually licks and tears
-// instead of just pulsing one static gradient. Shared by the torch and the
-// campfire (different seeds, different tongues).
+// Eight frames of flame for the handheld torch.
 function makeFlameSheet(seed) {
   const FRAMES = 8;
   const FW = 40, FH = 64;
@@ -374,12 +374,58 @@ export class Torch {
 
 // ---------------------------------------------------------------------------
 // The campfire — the heart of camp. A ring of stones, crossed logs with
-// ember-hot cores, its own flame sheet, one warm point light (created
+// ember-hot cores, seven flames, one warm point light (created
 // unconditionally at startup: the scene's light count must never change),
 // embers and woodsmoke from the shared pool, and a low crackling loop.
 
+// Thin sheets of hot gas, anchored between the logs. Move the tips with the
+// breeze. A single draw keeps the parallax of seven separate little flames.
+function hearthFlames() {
+  const sheets = [];
+  for (let i=0;i<7;i++) {
+    const g = new THREE.PlaneGeometry(1,1,1,14);
+    const a=i*Math.PI/3, r=i===6?0:.148;
+    const pos = g.attributes.position;
+    for(let j=0;j<pos.count;j++) pos.setXYZ(j,r*Math.cos(a),i,r*Math.sin(a));
+    sheets.push(g);
+  }
+  const geometry=mergeGeometries(sheets);
+  for (const g of sheets) g.dispose();
+  geometry.boundingSphere=new THREE.Sphere(new THREE.Vector3(0,.45,0),.82);
+  const material=new THREE.ShaderMaterial({
+    uniforms:{clock:{value:0}, draft:{value:new THREE.Vector2()}},
+    transparent:true, depthWrite:false, blending:THREE.AdditiveBlending,
+    vertexShader:`
+      uniform float clock;
+      uniform vec2 draft;
+      varying vec2 st;
+      void main(){
+        float i=position.y, h=uv.y, x=uv.x*2.-1.;
+        float t=clock*(7.7+.48*i)+i*2.75;
+        float height=.43+.12*sin(t)+.075*sin(1.43*t)+.24*step(5.5,i);
+        float wave=.034*sin(h*7.-t)+.018*sin(h*13.-t*1.62);
+        float width=(.13+.024*sin(h*15.-t))*(1.-.74*h);
+        vec3 p=vec3(position.x,.066+h*height,position.z);
+        p.xz+=h*h*draft;
+        vec4 view=modelViewMatrix*vec4(p,1.);
+        view.x+=width*x+wave*h;
+        st=vec2(x,h);
+        gl_Position=projectionMatrix*view;
+      }`,
+    fragmentShader:`
+      varying vec2 st;
+      void main(){
+        float f=clamp(1.-st.x*st.x-st.y*.93,0.,1.);
+        float heat=smoothstep(0.,.18,st.y)*(1.-smoothstep(.72,1.,st.y));
+        vec3 c=mix(vec3(.94,.15,.013),vec3(1.,.62,.128),f*f);
+        gl_FragColor=vec4(c,smoothstep(.015,.56,f)*heat);
+      }`,
+  });
+  return new THREE.Mesh(geometry,material);
+}
+
 class Campfire {
-  constructor(scene, pool, audio, x, z) {
+  constructor(scene, pool, audio, x, z, decals) {
     this.pool = pool;
     this.audio = audio;
     const gy = terrainHeight(x, z);
@@ -391,18 +437,17 @@ class Campfire {
     scene.add(group);
     this.group = group;
 
-    // stone ring: one InstancedMesh reusing the desert rock kit
-    const kit = rockKit();
-    const stones = new THREE.InstancedMesh(kit.geo, kit.mat, 9);
+    // Round the fire ring more finely than the boulders on the horizon.
+    const stones = new THREE.InstancedMesh(jitteredRockGeo(392,1), rockKit().mat, 15);
     const rand = mulberry32(771);
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const e = new THREE.Euler();
     const sv = new THREE.Vector3();
-    for (let i = 0; i < 9; i++) {
-      const a = (i / 9) * Math.PI * 2 + rand() * 0.35;
-      const r = 0.58 + rand() * 0.09;
-      const s = 0.10 + rand() * 0.05;
+    for (let i = 0; i < stones.count; i++) {
+      const a = (i / stones.count) * Math.PI * 2 + rand() * 0.066;
+      const r = 0.567 + rand() * 0.05;
+      const s = 0.128 + rand() * 0.033;
       e.set(rand() * 3, rand() * 3, rand() * 3);
       q.setFromEuler(e);
       m.compose(
@@ -411,19 +456,20 @@ class Campfire {
         new THREE.Vector3(s, s * (0.6 + rand() * 0.5), s),
       );
       stones.setMatrixAt(i, m);
+      decals.addStatic(x+sv.x,z+sv.z,s*1.82,s*1.82,.96);
     }
     stones.receiveShadow = true;
     group.add(stones);
 
-    // crossed logs: five cylinders merged into one geometry; open-ended so
-    // there are no cap UVs to fight — the emissive map runs hot at v=0.5,
-    // which is each log's midpoint, and the logs all cross at the center
+    // Cross the hottest parts of five charred logs in the center.
     const logGeos = [];
     const lrand = mulberry32(772);
     for (let i = 0; i < 5; i++) {
       const len = 0.55 + lrand() * 0.14;
-      const r = 0.032 + lrand() * 0.013;
-      const g = new THREE.CylinderGeometry(r * 0.85, r, len, 7, 1, true);
+      const r = 0.037 + lrand() * 0.021;
+      const g = new THREE.CylinderGeometry(r * 0.85, r, len, 9);
+      // Charred end grain stays dark instead of picking up the ember stripe.
+      for(let j=20;j<g.attributes.uv.count;j++) g.attributes.uv.setY(j,.02);
       g.rotateZ(Math.PI / 2 - (0.16 + lrand() * 0.2)); // nearly flat, tips up
       g.rotateY((i / 5) * Math.PI * 2 + (lrand() - 0.5) * 0.5);
       g.translate((lrand() - 0.5) * 0.05, 0.085 + i * 0.022, (lrand() - 0.5) * 0.05);
@@ -442,25 +488,16 @@ class Campfire {
       color: 0x161009, roughness: 1,
       emissive: 0xb04812, emissiveMap: this._coalTexture(), emissiveIntensity: 0.34,
     });
-    const ash = new THREE.Mesh(new THREE.CircleGeometry(0.5, 20), this.ashMat);
+    const ash = new THREE.Mesh(new THREE.CircleGeometry(0.55, 30), this.ashMat);
     ash.rotation.x = -Math.PI / 2;
     ash.position.y = 0.012;
     group.add(ash);
 
-    // flame: the torch's animated-sheet approach at ~1.6x scale
-    const { tex, frames } = makeFlameSheet(909);
-    this.flameTex = tex;
-    this.flameFrames = frames;
-    this.flame = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: tex, transparent: true, depthWrite: false,
-      blending: THREE.AdditiveBlending, fog: false,
-    }));
-    this.flame.scale.set(0.17, 0.29, 1);
-    this.flame.position.y = 0.33;
+    this.flame = hearthFlames();
     group.add(this.flame);
 
-    // the ONE new scene light — warm, short throw, no shadow pass
-    this.light = new THREE.PointLight(0xff9a40, 1.7, 9, 2.0);
+    // Short throw with no shadow pass.
+    this.light = new THREE.PointLight(0xff9a40, 3.8, 9, 2.0);
     this.light.position.y = 0.5;
     group.add(this.light);
 
@@ -510,6 +547,12 @@ class Campfire {
     grad.addColorStop(1, '#000000');
     g.fillStyle = grad;
     g.beginPath(); g.arc(32, 32, 30, 0, Math.PI * 2); g.fill();
+    const rand=mulberry32(4096);
+    for(let i=0;i<340;i++) {
+      const a=rand()*Math.PI*2, r=Math.sqrt(rand())*25;
+      g.fillStyle=rand()<.25 ? '#ff8d28' : '#130603';
+      g.fillRect(32+Math.cos(a)*r,32+Math.sin(a)*r,.55+rand()*2.4,.5+rand()*1.3);
+    }
     return new THREE.CanvasTexture(c);
   }
 
@@ -517,15 +560,12 @@ class Campfire {
     // ONE flicker term drives the light, the log cores, the coal bed and
     // the flame together, so the whole fire breathes as a single thing
     const flick = Math.sin(time * 12.7) * 0.35 + Math.sin(time * 5.3) * 0.22 + Math.sin(time * 2.1) * 0.13;
-    this.light.intensity = 1.7 + flick * 0.62;
+    this.light.intensity = 3.8 + flick * 1.25;
     this.logMat.emissiveIntensity = 0.72 + flick * 0.3;
     this.ashMat.emissiveIntensity = 0.3 + flick * 0.14;
-    const s = 1 + Math.sin(time * 16.3) * 0.1 + Math.sin(time * 43) * 0.05;
-    this.flame.scale.set(0.17 * s, 0.29 * (2 - s) * s, 1);
-    // offset the frame walk so torch and campfire never strobe in sync
-    this.flameTex.offset.x = ((Math.floor(time * 12.5) + 3) % this.flameFrames) / this.flameFrames;
-    this.flame.position.x = WIND.x * 0.05;
-    this.flame.position.z = WIND.z * 0.05;
+    const u = this.flame.material.uniforms;
+    u.clock.value = time;
+    u.draft.value.set(WIND.x, WIND.z).multiplyScalar(.071);
 
     const P = this.pos;
     const pool = this.pool;
@@ -610,7 +650,7 @@ function detonatorLabelTexture(line1 = 'GRAND FINALE', line2 = '— plunge to fi
   g.fillStyle = '#f4e6c2';
   g.font = 'bold 52px Georgia, serif';
   g.textAlign = 'center';
-  g.fillText('DANGER', 128, 76);
+  g.fillText('SHOW', 128, 76);
   g.font = 'bold 24px Georgia, serif';
   g.fillStyle = '#e8c890';
   g.fillText(line1, 128, 108);
@@ -648,7 +688,7 @@ export class Detonator {
       new THREE.PlaneGeometry(W, H),
       new THREE.MeshStandardMaterial({
         map: labelTex, roughness: 0.7, envMapIntensity: 0.5,
-        // faint self-glow so DANGER reads by moonlight, like the wrappers
+        // faint self-glow so SHOW reads by moonlight, like the wrappers
         emissive: 0xffffff, emissiveMap: labelTex, emissiveIntensity: 0.22,
       }),
     );
@@ -656,41 +696,44 @@ export class Detonator {
     root.add(label);
 
     const brass = new THREE.MeshStandardMaterial({
-      color: 0x8a6f3a, roughness: 0.35, metalness: 0.85, envMapIntensity: 0.9,
+      color: 0xf0b765, roughness: 0.39, metalness: 0.5, envMapIntensity: 1.2,
+      emissive: 0x9d5a22, emissiveIntensity: .32,
     });
-    // brass top plate + plunger collar
-    const plate = new THREE.Mesh(new THREE.BoxGeometry(W * 0.92, 0.015, D * 0.92), brass);
-    plate.position.y = H + 0.0075;
-    root.add(plate);
-    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.034, 0.06, 10), brass);
-    collar.position.y = H + 0.03;
-    root.add(collar);
-    // terminal posts on the back edge
-    for (const s of [-1, 1]) {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.05, 8), brass);
-      post.position.set(s * 0.08, H + 0.03, -D / 2 + 0.03);
-      root.add(post);
-    }
+    // The plate, collar and binding posts never move relative to one another.
+    const fittings = [
+      new THREE.BoxGeometry(W*.96,.015,D*.96).translate(0,H+.0075,0),
+      new THREE.CylinderGeometry(.028,.034,.06,10).translate(0,H+.03,0),
+      ...[-1,1].map(s=>new THREE.CylinderGeometry(.012,.012,.05,8).translate(s*.08,H+.03,-.1)),
+    ];
+    root.add(new THREE.Mesh(mergeGeometries(fittings),brass));
+    for(const g of fittings) g.dispose();
     // the armed lamp: a little red jewel that blinks while the box is live
     this.lampMat = new THREE.MeshBasicMaterial({ color: 0xff2010 });
     const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.013, 8, 6), this.lampMat);
     lamp.position.set(0.11, H + 0.02, D / 2 - 0.035);
     root.add(lamp);
 
-    // the plunger: steel shaft + worn wooden T-handle
+    // The T-handle stops just above the brass collar at full travel.
     this.travel = 0.24;
-    this.handleBase = H - 0.02; // handle group's Y at norm 0
+    this.handleBase = H + .096; // handle group's Y at norm 0
     const handle = new THREE.Group();
     const shaft = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.013, 0.013, 0.34, 8),
-      new THREE.MeshStandardMaterial({ color: 0x4b4f58, roughness: 0.35, metalness: 0.8, envMapIntensity: 0.8 }),
+      new THREE.CylinderGeometry(.015,.015,.345,10),
+      new THREE.MeshStandardMaterial({ color: 0xcdd6e3, emissive: 0x55525b, roughness: .29, metalness: .57 }),
     );
     shaft.position.y = -0.15;
     handle.add(shaft);
-    const bar = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.024, 0.024, 0.34, 9),
-      woodMat(0x7a5c38),
-    );
+    const grip = new THREE.CylinderGeometry(.032,.032,.35,14,22);
+    const colors = [], c = new THREE.Color();
+    for(let i=0; i<grip.attributes.position.count; i++) {
+      const h = Math.abs(grip.attributes.position.getY(i));
+      c.setHex(h>.13 && h<.165 ? 0xffdf91 : 0xff2710);
+      colors.push(c.r, c.g, c.b);
+    }
+    grip.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+    const bar = new THREE.Mesh(grip,new THREE.MeshStandardMaterial({
+      vertexColors:true, emissive:0xa71909, roughness:.31, envMapIntensity:1.4,
+    }));
     bar.rotation.z = Math.PI / 2;
     bar.castShadow = true;
     handle.add(bar);
@@ -710,21 +753,23 @@ export class Detonator {
   // terminals out across the dunes toward the mortar battery.
   layWire(scene) {
     this.root.updateMatrixWorld(true);
-    const start = new THREE.Vector3(0, this.handleBase + 0.02, -0.16);
+    const start = new THREE.Vector3(.08, .319, -.1);
     this.root.localToWorld(start);
     const end = this.wireTarget;
-    const pts = [start];
+    const pts = [start, new THREE.Vector3(start.x+.19, start.y-.06, start.z),
+      new THREE.Vector3(start.x+.21, this.root.position.y-.42, start.z-.095),
+      new THREE.Vector3(4, terrainHeight(4,.23)+.024, .23)];
     const N = 16;
     for (let i = 1; i <= N; i++) {
       const t = i / N;
-      const x = start.x + (end.x - start.x) * t + Math.sin(t * 9.2) * 1.6 * t;
-      const z = start.z + (end.z - start.z) * t + Math.cos(t * 7.1) * 1.4 * t;
-      pts.push(new THREE.Vector3(x, terrainHeight(x, z) + 0.025, z));
+      const x = 4 + (end.x - 4)*t*t + Math.sin(t * 10.2) * .65 * (1 - t);
+      const z = .23 + (end.z - .23)*t;
+      pts.push(new THREE.Vector3(x, Math.max(.055,terrainHeight(x,z)) + .024, z));
     }
     this.wireCurve = new THREE.CatmullRomCurve3(pts);
     const tube = new THREE.Mesh(
-      new THREE.TubeGeometry(this.wireCurve, 120, 0.007, 5),
-      new THREE.MeshStandardMaterial({ color: 0x8a2318, roughness: 0.55, envMapIntensity: 0.5 }),
+      new THREE.TubeGeometry(this.wireCurve, 120, 0.01, 5),
+      new THREE.MeshStandardMaterial({ color: 0xf05216, roughness: 0.55, envMapIntensity: 0.5 }),
     );
     this.wire = tube;
     scene.add(tube);
@@ -917,8 +962,8 @@ function rockKit() {
 // jittered variant: displace the dodecahedron's corners. Coincident corners
 // (polyhedron geometries are non-indexed) get identical offsets keyed by
 // position, so the faces stay welded — no cracks, just a new silhouette.
-function jitteredRockGeo(seed) {
-  const geo = new THREE.DodecahedronGeometry(1, 0);
+function jitteredRockGeo(seed, detail = 0) {
+  const geo = new THREE.DodecahedronGeometry(1, detail);
   const rand = mulberry32(seed);
   const pos = geo.attributes.position;
   const seen = new Map();
@@ -926,7 +971,8 @@ function jitteredRockGeo(seed) {
     const key = `${Math.round(pos.getX(i) * 1e3)},${Math.round(pos.getY(i) * 1e3)},${Math.round(pos.getZ(i) * 1e3)}`;
     let o = seen.get(key);
     if (!o) {
-      o = [(rand() - 0.5) * 0.5, (rand() - 0.5) * 0.5, (rand() - 0.5) * 0.5];
+      const jitter = detail ? .15 : .5;
+      o = [(rand() - 0.5) * jitter, (rand() - 0.5) * jitter, (rand() - 0.5) * jitter];
       seen.set(key, o);
     }
     pos.setXYZ(i, pos.getX(i) + o[0], pos.getY(i) + o[1], pos.getZ(i) + o[2]);
@@ -1339,13 +1385,13 @@ export function createWorld(scene, fireworks, pool, audio) {
   // -- campsite --
   const stand = buildStand(scene);
   const lanternLight = stand.lamp;
-  const campfire = new Campfire(scene, pool, audio, -1.3, 2.0);
-  decals.addStatic(-2.22, -1.65, 1.45, 1.24, 0.62);
+  const campfire = new Campfire(scene, pool, audio, -1.45, 2.55, decals);
+  decals.addStatic(stand.rack.position.x, stand.rack.position.z, 1.45, 1.24, 0.62);
   for (const side of [-1,1]) for (const end of [-1,1]) {
     const foot = stand.rack.localToWorld(new THREE.Vector3(side*0.89, 0, 0.06+end*0.30));
     decals.addStatic(foot.x, foot.z, 0.25, 0.18, 0.78);
   }
-  decals.addStatic(-1.3, 2.0, 0.8, 0.8, 0.3);
+  decals.addStatic(campfire.pos.x, campfire.pos.z, .91, .91, .62);
   const starDrop = new StarDrop(scene, fireworks, audio);
   for (const x of [-0.47, 0, 0.47]) {
     const point = starDrop.rack.localToWorld(new THREE.Vector3(x, 0, 0));
@@ -1360,9 +1406,10 @@ export function createWorld(scene, fireworks, pool, audio) {
   // the mortar battery hidden out in the dunes
   const show = new FinaleShow(fireworks, audio, terrainHeight);
   const detonator = new Detonator(scene, audio, show.pads[4].clone());
-  detonator.root.position.set(3.4, terrainHeight(3.4, 0.6), 0.6);
+  detonator.root.position.set(3.4, terrainHeight(3.4, 0.6) + .55, 0.6);
   detonator.root.rotation.y = -1.67; // label toward the campsite
   detonator.layWire(scene);
+  const camp = buildCamp(scene, stand, campfire, detonator, decals, landingObstacles);
   for (const [point, radius] of [[campfire.pos, 0.93], [detonator.root.position, 0.65], [stand.poleBase, 0.47]]) {
     landingObstacles.push({ x: point.x, z: point.z, radius });
   }
@@ -1373,6 +1420,8 @@ export function createWorld(scene, fireworks, pool, audio) {
   show.onEnd = () => detonator.rearm();
 
   const launch = new LaunchSite(scene, fireworks, pool, audio);
+  const visitors = new Visitors(scene, lake, pool, audio, camp.radio,
+    () => launch.spot.id === 'camp' && !launch.busy && !show.running && detonator.anim !== 'down');
   launch.blocked = () => show.running || detonator.anim === 'down';
   sky.engine.uEngine.value = lake.uEngine.value = launch.shared.uFire.value;
   sky.engine.uEngineTint.value = lake.uEngineTint.value = launch.fire.color;
@@ -1412,7 +1461,7 @@ export function createWorld(scene, fireworks, pool, audio) {
     torch,
     restocker,
     lanternLight,
-    campfire,
+    campfire, camp, visitors,
     detonator,
     show,
     stand,
@@ -1436,6 +1485,8 @@ export function createWorld(scene, fireworks, pool, audio) {
       detonator.update(dt);
       show.update(dt, time);
       launch.update(dt, time);
+      visitors.update(dt,time);
+      camp.update(fireworks.ambientPulse, visitors.signal);
       decals.update(dt);
 
       // vegetation leans into the shared wind

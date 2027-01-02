@@ -10,20 +10,24 @@ const point = new THREE.Vector3(),
 const flagHits = [];
 // A player at the far edge of the placement area must still be able to
 // point at the planted piece, including from the portrait camera.
-const REACH = 9;
+const REACH = 10.6;
 
 // Keep the hit region stable as a slot refills. Thin stems and the low coil
 // are difficult to hit using triangle picking alone on a tracked controller.
 export function pointed(ix, caster) {
   const { ray } = caster;
-  const { stand, restocker } = ix.world;
+  const { stand, restocker, camp } = ix.world;
   let hit = null,
     nearest = REACH + 0.4;
   flagHits.length = 0;
   caster.intersectObject(stand.board, false, flagHits);
-  if (flagHits[0]?.distance < 7) return { exit: true, point: flagHits[0].point };
+  if (flagHits[0]?.distance < REACH) return { exit: true, point: flagHits[0].point };
   const place = ix.world.launch?.console.pick(caster);
   if (place) return place;
+  if (camp && ray.distanceSqToPoint(camp.radio)<.043 && ray.origin.distanceToSquared(camp.radio)<36) {
+    hit = { radio:true, point:camp.radio };
+    nearest = ray.origin.distanceTo(camp.radio);
+  }
   for (const item of ix.grabbables()) {
     if (item.holder) continue;
     const kind = item.type?.kind;
@@ -116,8 +120,7 @@ export function sand(ix, ray) {
   if (t < 0.45 || t > REACH) return null;
   ray.at(t, point);
   if (!clearArch(point.x, point.z) || traceArch(ray.origin, point)) return null;
-  const local = ix.world.stand.rack.worldToLocal(v.copy(point));
-  if (Math.abs(local.x) < 1.2 && Math.abs(local.z) < 0.65) return null;
+  if (ix.world.camp.blocked(point)) return null;
   ix.world.starDrop.rack.worldToLocal(v.copy(point));
   if (Math.abs(v.x) < 0.72 && Math.abs(v.z) < 0.4) return null;
   for (const mark of ix.pads) {

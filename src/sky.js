@@ -16,10 +16,10 @@ function createSkyDome(pool) {
     uniforms: {
       // Keep the upper sky close to black. Only the thin layer of dust
       // along the horizon catches the distant camp lights.
-      topColor: { value: new THREE.Color(0x0a0f1e) },
-      midColor: { value: new THREE.Color(0x172341) },
-      horizonColor: { value: new THREE.Color(0x604968) },
-      glowColor: { value: new THREE.Color(0x512836) },
+      topColor: { value: new THREE.Color(0x080e1b) },
+      midColor: { value: new THREE.Color(0x131e37) },
+      horizonColor: { value: new THREE.Color(0x4e405b) },
+      glowColor: { value: new THREE.Color(0x422532) },
       uMoonDir: { value: MOON_DIR.clone() },
       uEngine: { value: new THREE.Vector4() },
       uEngineTint: { value: new THREE.Color() },
@@ -73,7 +73,7 @@ function createSkyDome(pool) {
         col += glowColor * glow * 0.5 * (1.0 - below);
         col *= 1.0 - 0.55 * below;
         float md = max(dot(normalize(vDir), uMoonDir), 0.0);
-        col += vec3(0.021, 0.026, 0.043) * (pow(md, 66.0) + 0.06 * pow(md, 9.0));
+        col += vec3(.011,.014,.024) * (pow(md, 66.0) + 0.06 * pow(md, 9.0));
         // Only illuminate the atmosphere around the actual bursts.
         col += vScatter / (1. + 5. * vScatter);
         gl_FragColor = vec4(col, 1.0);
@@ -332,7 +332,7 @@ function bakeMilkyWayTexture(bandNormal) {
 const CORE_DIR = new THREE.Vector3(0.4, 0.5, -0.75).normalize();
 
 // Keep the photograph at constant exposure, even during the finale.
-const MILKYWAY_LEVEL = 0.041;
+const MILKYWAY_LEVEL = 0.022;
 
 // The Milky Way itself: ESA Gaia's all-sky map — an actual image of the
 // night sky assembled from ~1.8 billion measured stars — laid over the
@@ -479,7 +479,7 @@ function createSpriteMoon(position) {
   });
   const moon = new THREE.Sprite(mat);
   moon.position.copy(position);
-  moon.scale.setScalar(95);
+  moon.scale.setScalar(53);
   moon.renderOrder = -8;
   return moon;
 }
@@ -498,8 +498,8 @@ function createMoon() {
       tex.colorSpace = THREE.SRGBColorSpace;
       tex.anisotropy = 4;
       const mat = new THREE.MeshBasicMaterial({ map: tex, fog: false });
-      mat.color.setRGB(1.7, 1.66, 1.56);
-      const moon = new THREE.Mesh(new THREE.SphereGeometry(32, 48, 32), mat);
+      mat.color.setRGB(1.01, .96, .9);
+      const moon = new THREE.Mesh(new THREE.SphereGeometry(26, 32, 20), mat);
       moon.position.copy(position);
       // sphere UV seam puts the texture's central meridian along local +x;
       // aim that at the origin so the familiar maria face the viewer
@@ -518,8 +518,8 @@ function createMoon() {
   haloC.width = haloC.height = 128;
   const hg = haloC.getContext('2d');
   const hgrad = hg.createRadialGradient(64, 64, 0, 64, 64, 64);
-  hgrad.addColorStop(0, 'rgba(190,200,220,0.28)');
-  hgrad.addColorStop(0.4, 'rgba(170,185,215,0.10)');
+  hgrad.addColorStop(0, 'rgba(190,200,220,0.14)');
+  hgrad.addColorStop(0.4, 'rgba(170,185,215,0.045)');
   hgrad.addColorStop(1, 'rgba(170,185,215,0)');
   hg.fillStyle = hgrad;
   hg.fillRect(0, 0, 128, 128);
@@ -529,7 +529,7 @@ function createMoon() {
     blending: THREE.AdditiveBlending,
   }));
   halo.position.copy(position);
-  halo.scale.setScalar(340);
+  halo.scale.setScalar(245);
   halo.renderOrder = -9;
   group.add(halo);
 
@@ -677,6 +677,60 @@ class ShootingStar {
   }
 }
 
+// Shear layers of periodic noise into wind-stretched filaments once at
+// startup. Scrolling the resulting red channel costs one texture read.
+function cirrus(clock) {
+  const w=512, h=192, data=new Uint8Array(w*h), rand=mulberry32(51141);
+  const grid=Float32Array.from({length:131072},rand);
+  const smooth=t=>t*t*(3-2*t);
+  function noise(u,v,period) {
+    const x=u*period, a=Math.floor(x), b=Math.floor(v);
+    const i=a & (period-1), j=(a+1) & (period-1);
+    const r=(b&255)<<9, s=((b+1)&255)<<9, f=smooth(x-a), g=smooth(v-b);
+    return (grid[r+i]*(1-f)+grid[r+j]*f)*(1-g)+(grid[s+i]*(1-f)+grid[s+j]*f)*g;
+  }
+  for(let y=0;y<h;y++) for(let x=0;x<w;x++) {
+    const u=x/w, t=y/h;
+    const v=t*16+1.4*noise(u,t*2,8)+.62*noise(u,t*6,16)+.28*noise(u,t*4,32);
+    let shape=0;
+    for(let f=1;f<=32;f*=2) shape+=noise(u,v*f,16*f)/Math.pow(f,.86);
+    data[y*w+x]=255*smooth(clamp((shape-1.135)*1.68,0,1))*smooth(4*t*(1-t));
+  }
+  const tex=new THREE.DataTexture(data,w,h,THREE.RedFormat);
+  tex.wrapS=THREE.RepeatWrapping;
+  tex.magFilter=THREE.LinearFilter;
+  tex.minFilter=THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps=tex.needsUpdate=true;
+  const mat=new THREE.ShaderMaterial({
+    side:THREE.BackSide, transparent:true, depthWrite:false,
+    uniforms:{ clouds:{value:tex}, moon:{value:MOON_DIR}, clock },
+    vertexShader:`
+      uniform vec3 moon;
+      uniform float clock;
+      varying vec2 st;
+      varying vec3 tint;
+      void main(){
+        vec3 ray=normalize(position);
+        st=uv+vec2(.00038*clock,0.);
+        float fringe=pow(max(0.,dot(ray,moon)),14.);
+        tint=mix(vec3(.29,.24,.32),vec3(.12,.16,.24),smoothstep(.04,.43,ray.y)) +
+          vec3(.19,.22,.26)*fringe;
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+      }`,
+    fragmentShader:`
+      uniform sampler2D clouds;
+      varying vec2 st;
+      varying vec3 tint;
+      void main(){
+        gl_FragColor=vec4(tint,.32*texture2D(clouds,st).r);
+      }`,
+  });
+  const mesh=new THREE.Mesh(new THREE.SphereGeometry(1290,56,9,0,Math.PI*2,.61,.93),mat);
+  mesh.name='High cirrus';
+  mesh.renderOrder=-7.5;
+  return mesh;
+}
+
 export function createSky(scene, pool = null) {
   const dome = createSkyDome(pool);
   const stars = createStars();
@@ -685,7 +739,7 @@ export function createSky(scene, pool = null) {
   const galaxy = createMilkyWay(BAND_NORMAL);
   galaxy.name = 'Milky Way';
   dome.name = 'Night sky';
-  scene.add(dome, stars, galaxy, moon, mountains.group);
+  scene.add(dome, stars, galaxy, moon, mountains.group, cirrus(stars.material.uniforms.uTime));
   const shooters = [new ShootingStar(pool), new ShootingStar(pool)];
 
   const du = dome.material.uniforms;

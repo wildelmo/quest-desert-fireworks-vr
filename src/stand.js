@@ -111,8 +111,8 @@ function mesh(group, geo, mat, x, y, z) {
 export function buildStand(scene) {
   const rack = new THREE.Group();
   rack.name = 'Desert Bloom';
-  rack.position.set(-2.22, terrainHeight(-2.22, -1.65), -1.65);
-  rack.rotation.y = 0.68;
+  rack.position.set(-2.95, terrainHeight(-2.95, -.65), -.65);
+  rack.rotation.y = 1.03;
   scene.add(rack);
   const rand = mulberry32(647);
   const wood = new THREE.MeshStandardMaterial({
@@ -135,9 +135,9 @@ export function buildStand(scene) {
   // Use the geometry budget on the pieces players can hold. The tiny
   // screws and lamps on the stationary shelf only span a few pixels.
   const post = (m, x, y, z, r, h) =>
-    part(m, new THREE.CylinderGeometry(r, r, h, r < 0.03 ? 9 : 16), x, y, z);
+    part(m, new THREE.CylinderGeometry(r, r, h, r < 0.03 ? 7 : 12), x, y, z);
   const bead = (m, x, y, z, r) =>
-    part(m, r <= 0.02 ? new THREE.SphereGeometry(r, 8, 5) : new THREE.SphereGeometry(r, 12, 8), x, y, z);
+    part(m, r <= 0.02 ? new THREE.SphereGeometry(r, 7, 4) : new THREE.SphereGeometry(r, 9, 6), x, y, z);
   for (const side of [-1, 1]) {
     for (const end of [-1, 1]) {
       const x = side * 0.89,
@@ -273,7 +273,7 @@ export function buildStand(scene) {
       }
     });
   }
-  // A warm row of inset lamps and a lantern on the left post.
+  // A warm row of inset lamps and the five bulbs under the hatch.
   for (let i = -9; i <= 9; i++) {
     post(brass, i * 0.106, 1.068, -0.294, 0.024, 0.026);
     bead(bulb, i * 0.106, 1.096, -0.294, 0.02);
@@ -293,26 +293,10 @@ export function buildStand(scene) {
     depthWrite: false,
   });
   for (let i = -9; i <= 9; i++) part(glints, new THREE.PlaneGeometry(0.16, 0.16), i * 0.106, 1.096, -0.268);
-  const lx = -1.105;
-  part(glints, new THREE.PlaneGeometry(0.67, 0.67), lx, 1.574, 0.38);
-  post(wood, lx, 0.73, 0.28, 0.043, 1.48);
-  post(brass, lx, 1.35, 0.28, 0.056, 0.108);
-  post(ash, lx, 1.453, 0.28, 0.118, 0.06);
-  post(bulb, lx, 1.587, 0.28, 0.078, 0.21);
-  for (let j = 0; j < 6; j++) {
-    post(
-      brass,
-      lx + Math.sin((j * Math.PI) / 3) * 0.085,
-      1.58,
-      0.28 + Math.cos((j * Math.PI) / 3) * 0.085,
-      0.007,
-      0.232
-    );
-  }
-  part(brass, new THREE.CylinderGeometry(0.045, 0.132, 0.082, 16), lx, 1.73, 0.28);
-  bead(brass, lx, 1.8, 0.28, 0.038);
+  for (const x of [-.9,-.45,0,.45,.9])
+    part(glints, new THREE.PlaneGeometry(.62,.62), x, 2.31, .54);
   const lamp = new THREE.PointLight(0xffc074, 2, 0, 1.8);
-  lamp.position.copy(rack.localToWorld(new THREE.Vector3(lx + 0.15, 1.57, 0.46)));
+  lamp.position.copy(rack.localToWorld(new THREE.Vector3(-.18, 2.12, .48)));
   scene.add(lamp);
   // Rack for the hand torch.
   post(wood, 1.09, 0.32, 0.39, 0.054, 0.67);
@@ -366,7 +350,7 @@ export function buildStand(scene) {
     }
     v.needsUpdate = true;
     cloth.computeVertexNormals();
-    lamp.intensity = 1.48 + Math.sin(9 * time) * 0.08;
+    lamp.intensity = 3.45 + Math.sin(9 * time) * 0.08;
   }
   for (const [m, geos] of batches) {
     const batch = mesh(rack, mergeGeometries(geos), m, 0, 0, 0);
