@@ -63,7 +63,7 @@ export function pointed(ix, caster) {
 
 export function placeable(item) {
   return (
-    item && !item.orb && !item.isTorch && item.type.kind !== 'belt' && item.state !== 'active' && item.state !== 'spent'
+    item && !item.orb && !item.flyer && !item.isTorch && item.type.kind !== 'belt' && item.state !== 'active' && item.state !== 'spent'
   );
 }
 export function canLight(item) {
@@ -175,13 +175,28 @@ export function createPads(scene) {
     depthWrite: false,
     blending: THREE.AdditiveBlending,
   });
-  return [[-0.97, -3.75], [-0.37, -2.85], [0.26, -3.75]].map(([x, z]) => {
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.set(x, terrainHeight(x, z) + 0.03, z);
-    mesh.visible = false;
-    scene.add(mesh);
-    return mesh;
-  });
+  const marks = [[-.97,-3.75],[-.37,-2.85],[.26,-3.75]].map(([x,z]) =>
+    ({position:new THREE.Vector3(x,terrainHeight(x,z)+.03,z)}));
+  const rings = new THREE.InstancedMesh(geo,mat,marks.length);
+  const matrix = new THREE.Matrix4();
+  rings.visible=false;
+  rings.frustumCulled=false;
+  scene.add(rings);
+  // Keep picking the three individual marks, draw all open rings together.
+  marks.display = (aiming,items) => {
+    rings.visible=aiming;
+    if(!aiming) return;
+    rings.count=0;
+    for(const pad of marks) {
+      let open=true;
+      for(const item of items) {
+        if(item.state==='planted' && item.root.position.distanceToSquared(pad.position)<.06) open=false;
+      }
+      if(open) rings.setMatrixAt(rings.count++,matrix.setPosition(pad.position));
+    }
+    rings.instanceMatrix.needsUpdate=true;
+  };
+  return marks;
 }
 // Only set the yaw when snapping to a new pose. A direct physical
 // grab keeps its original orientation, and wrist rotation stays free.
@@ -200,6 +215,7 @@ export function pickupPose(item, holder, camera) {
 }
 export function actionFor(item) {
   if (item.isTorch) return 'Torch';
+  if (item.flyer) return item.boom ? 'Boomerang' : 'Sunbird jet';
   const name = item.design.name;
   return canLight(item) ? 'Light ' + name : item.isLit ? name + ' · Lit' : name;
 }

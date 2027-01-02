@@ -163,7 +163,8 @@ try {
     page.evaluate((key) => {
       const { camera, world, interactions, THREE } = window.__app;
       const pos = new THREE.Vector3();
-      if (key === 'lake') pos.set(-3, 0.1, -16);
+      if (key === 'jet' || key === 'boomerang') pos.copy(world.flyers[key==='jet'?0:1].home);
+      else if (key === 'lake') pos.set(-3, 0.1, -16);
       else if (key === 'cup') pos.copy(world.starDrop.rim);
       else if (String(key).startsWith('ball')) pos.copy(world.starDrop.balls[Number(key.at(-1))].home);
       else if (key === 'exit') world.exitBoard.getWorldPosition(pos);
@@ -209,6 +210,22 @@ try {
   assert.equal(await page.evaluate(() => window.__app.interactions.desktop.held), null);
   await advance(7);
   assert.ok(await page.evaluate(() => window.__app.interactions.desktop.atStand));
+  for(const name of ['jet','boomerang']) {
+    await page.touchscreen.tap(...await aim(name));
+    await advance(.1);
+    assert.equal(await page.evaluate(()=>window.__app.interactions.desktop.held?.flyer),true,name);
+    await page.touchscreen.tap(360,146);
+    await advance(1);
+    assert.equal(await page.evaluate(()=>window.__app.interactions.desktop.held),null);
+    await advance(7);
+    if(name==='boomerang'){
+      assert.equal(await page.evaluate(()=>window.__app.interactions.desktop.held?.boom),true);
+      await page.keyboard.press('e');
+      await advance(2);
+    }
+    await click('#face-stand');
+    await advance(.15);
+  }
   // The wider fins and Saturn hoop must leave each neighboring piece selectable.
   for (const name of ['rocketSmall', 'rocketMed', 'rocketGrand', 'rocketLarge', 'pinwheel']) {
     await page.mouse.move(...(await aim(name)));

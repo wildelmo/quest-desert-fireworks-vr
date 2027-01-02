@@ -101,6 +101,23 @@ drawing. Try recording a loop, then layer a second shape over the first in anoth
   Release to launch. Tap **Draw** again to return to regular shots. **D** toggles
   drawing and **Escape** cancels it.
 
+## Sunbird and Crescent
+
+The little runway between Star Drop and the launch desk holds two flight toys.
+
+- **Sunbird** is the silver jet on top. Aim over the water for a banked loop
+  with twin amber and blue trails.
+- **Crescent** is the chrome boomerang on the front. It glides for about
+  0.6 seconds before its motor kicks in. When it turns back, raise either
+  empty hand to shoulder height. Hold it out a little for the catch.
+  The boomerang waits briefly if your hands are busy, then returns to the stand.
+
+On Quest, hold **Grip**, make a throwing motion and release. To launch from
+a seat, keep holding **Grip**, aim and tap the trigger. After a catch,
+squeeze **Grip** again to throw or gently let go to put the toy down.
+In desktop **Sandbox**, click a toy and then click the sky. The boomerang
+returns to your hand automatically. Press **E** to drop it.
+
 ## The Desert Bloom campsite
 
 ![The fire ring and folding chairs beside the Desert Bloom trailer](docs/desert-bloom.jpg)

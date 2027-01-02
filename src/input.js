@@ -284,8 +284,45 @@ export class Interactions {
     for (const ball of this.world.starDrop.balls) {
       if (ball.state === 'idle' || ball.state === 'held') list.push(ball);
     }
+    for(const item of this.world.flyers) if(item.state==='idle' || item.state==='held') list.push(item);
     list.push(this.world.torch);
     return list;
+  }
+
+  // Resolve the catch in world space, including any room-scale movement
+  // since launch. The throwing hand has first refusal, then the other hand.
+  catchTarget(owner, out) {
+    if (this.desktop?.enabled && !this.desktop.held) {
+      this.desktop.handAnchor.getWorldPosition(out);
+      return this.desktop;
+    }
+    const eye = this.camera.getWorldPosition(_v4);
+    if (this.renderer.xr.isPresenting && !this.teleportBusy) {
+      for (let i=-1;i<this.hands.length;i++) {
+        const hand = i<0 ? owner : this.hands[i];
+        if (!hand?.gamepad || hand.held || hand.plunger || hand.painting || hand.pen.active) continue;
+        hand.grip.localToWorld(out.set(0,.067,-.092));
+        if (out.y>=eye.y-.48 && Math.hypot(out.x-eye.x,out.z-eye.z)>.18) return hand;
+      }
+    }
+    this.camera.getWorldDirection(out);
+    out.y=0;
+    out.normalize().multiplyScalar(1.2).add(eye);
+    out.y-=.26;
+    return null;
+  }
+
+  catchFlyer(item,hand) {
+    if (!this.grab(item,hand.grip??hand.handAnchor,hand)) return;
+    hand.held=item;
+    if (hand===this.desktop) {
+      item.root.position.set(0,0,0);
+      hand.follow=null;
+    } else {
+      hand._releaseTimer=-1;
+      hand.triggerHeld=false;
+      hand.pulse(.68,72,2);
+    }
   }
 
   // ---- shared actions ----
@@ -293,6 +330,11 @@ export class Interactions {
   grab(item, holderObject, holderTag, grabPoint = null) {
     if (item.holder) return false;
     item.holder = holderTag;
+    if (item.flyer) {
+      item.grab(holderObject);
+      this.audio.play('knock',grabCenter(item,_v1),{gain:.45,rate:1.7});
+      return true;
+    }
     if (item.orb) {
       item.state = 'held';
       holderObject.add(item.root);
@@ -326,6 +368,10 @@ export class Interactions {
     this.scene.attach(item.root);
     // A tracked hand can reach into a wall even when the viewer cannot.
     clearArch(item.root.position.x, item.root.position.z, item.root);
+    if (item.flyer) {
+      item.release(owner,velocity);
+      return item.state;
+    }
     if (item.orb) {
       this.world.starDrop.release(item, owner, aimed, velocity);
       return item.state;
@@ -424,7 +470,7 @@ export class Interactions {
   updateGhost(item) {
     // plant preview under a held firework (not one already going off, and
     // not a belt — belts drape, they don't plant)
-    if (!item || item.orb || item.isTorch || item.state === 'active' || item.type.kind === 'belt') { this.ghost.visible = false; return; }
+    if (!item || item.orb || item.flyer || item.isTorch || item.state === 'active' || item.type.kind === 'belt') { this.ghost.visible = false; return; }
     const p = item.root.getWorldPosition(_v1);
     const groundY = terrainHeight(p.x, p.z);
     const axis = item.axis(_v2);
@@ -524,6 +570,7 @@ export class Interactions {
       h.setRumble(amp);
     }
 
+    for(const item of this.world.flyers) item.update(dt,time,this);
     let heldForGhost = null;
     for (const h of this.hands) {
       h.update(dt);
@@ -542,12 +589,7 @@ export class Interactions {
       anchor.userData.select(!!selected);
     }
     const aiming = this.hands.some(h=>placeable(h.held)) || placeable(this.desktop?.held);
-    for (const pad of this.pads) {
-      pad.visible = !this.teleportBusy && !!aiming;
-      if (pad.visible) for (const item of this.fireworks.items) {
-        if (item.state === 'planted' && item.root.position.distanceToSquared(pad.position)<0.06) pad.visible=false;
-      }
-    }
+    this.pads.display(!this.teleportBusy && !!aiming, this.fireworks.items);
     if (placeable(heldForGhost)) {
       const target = heldForGhost.holder?.landing;
       if (target) {
@@ -680,7 +722,11 @@ export class XRHand {
         return;
       }
       if (!this.held) this._gripEdge(true,true);
-      else if (this.held.orb && this._ray()) {
+      else if (this.held.flyer && this._ray()) {
+        this.ix.release(this.held,false,_v3.copy(this.aim.ray.direction).multiplyScalar(7));
+        this.held=null;
+        this.triggerHeld=false;
+      } else if (this.held.orb && this._ray()) {
         const drop = this.ix.world.starDrop;
         const cup = drop.aimed(this.aim.ray);
         const skip = !cup && drop.skipAim(this.aim.ray);
@@ -861,7 +907,7 @@ export class XRHand {
       }
       if (this.ix.grab(best, this.grip, this, _v3.copy(gripPos))) {
         this.held = best;
-        if (distant && !best.orb) pickupPose(best, this.grip, this.ix.camera);
+        if (distant && !best.orb && !best.flyer) pickupPose(best, this.grip, this.ix.camera);
         this.triggerHeld = fromTrigger;
         this.pulse(0.35, 45, 2);
       }
@@ -939,12 +985,15 @@ export class XRHand {
     const teleport = right && this.ix.teleport.active ? this.ix.teleport : null;
     const cue = teleport ? (!teleport.valid ? 'Choose another spot' : teleport.pinned ? 'Point to face' : 'Twist to turn') :
       this.pen.active ? 'Skywriting' :
+      !this.held && !this.plunger && this.ix.world.flyers.some(f=>f.boom && f.state==='air' && f.returning) ? 'Hand up to catch' :
+      this.held?.flyer ? (this.held.boom ? 'Boomerang' : 'Sunbird jet') :
       this.held?.orb ? (this.overCup ? 'Release to launch' : this.held.design.name + ' · Toss') :
       this._overHandle ? this._overHandle.cue :
       this._overSpot ? SPOT_NAMES[this._overSpot] ?? this._overSpot : this._overExit ? 'EXIT' : placeable(this.held) ? this.held.design.name : focus ? actionFor(focus) : null;
     if (this._displayIndex !== director.index || this._displayMode !== director.mode || this._lastCue !== cue || this._row !== row) {
       this._row = row;
       this._lastCue = cue;
+      if(cue==='Hand up to catch') this.pulse(.22,40,1);
       if (!this.tag) {
         const canvas = document.createElement('canvas');
         canvas.width = 512;
@@ -973,6 +1022,8 @@ export class XRHand {
       const action = director.mode === 'idle' ? 'Record' : director.mode === 'recording' ? 'Loop' : 'Stop';
       const label = teleport ? (teleport.valid ? (teleport.pinned ? 'Release stick to go' : 'Grip pins • Release to go') : 'Trigger cancels') :
         this.pen.active ? 'Release to fire • Trigger cancels' :
+        cue==='Hand up to catch' ? 'Boomerang returning' :
+        this.held?.flyer ? 'Throw or tap Trigger' :
         this.held?.orb ? (this.overCup ? 'Star Drop' : 'Cup or lake • Trigger to toss') :
         this._overSpot === 'Tune radio' ? 'Trigger to tune' : this._overSpot ? (SPOT_NAMES[this._overSpot] ? 'Trigger to go there' : 'Trigger to load') :
         this._overExit ? 'Trigger to leave' :
@@ -982,14 +1033,14 @@ export class XRHand {
         right ? '↑ Travel   A Next   B Show' : 'X Back   Y ' + action + '   Grip Draw';
       ctx.fillText(label,256,121,490);
       tex.needsUpdate = true;
-      this.tag.position.set((right ? 1 : -1) * (this.held?.orb ? 0.175 : 0.095), 0.06, 0);
+      this.tag.position.set((right ? 1 : -1) * (this.held?.flyer ? .245 : this.held?.orb ? 0.175 : 0.095), 0.06, 0);
       this._displayTime = this._displayIndex === -1 ? 7 : 2.4;
       this._displayIndex = director.index;
       this._displayMode = director.mode;
     }
     if (cue) this._displayTime = 1;
     this._displayTime -= dt;
-    this.tag.visible = this._displayTime > 0 && (teleport || !this.held || this.held.orb || placeable(this.held)) && !this.plunger;
+    this.tag.visible = this._displayTime > 0 && (teleport || !this.held || this.held.orb || this.held.flyer || placeable(this.held)) && !this.plunger;
     this.tag.material.opacity = clamp(this._displayTime*3,0,1);
   }
 
@@ -1023,7 +1074,7 @@ export class XRHand {
       this._snapshotThrow();
       // A toss starts at the release pose. Waiting for grip debounce
       // moves the ball past the rim on a fast underhand swing.
-      if (this.held.orb) this._confirmRelease();
+      if (this.held.orb || this.held.flyer) this._confirmRelease();
       else this._releaseTimer = RELEASE_DEBOUNCE;
     }
   }
@@ -1430,6 +1481,15 @@ export class DesktopControls {
       this.ix.onExit();
       return;
     }
+    if (this.held?.flyer) {
+      const item=this.held;
+      const v=_v3.copy(this.raycaster.ray.direction);
+      v.y=Math.max(v.y,.085);
+      this.ix.release(item,false,v.normalize().multiplyScalar(7));
+      this.held=null;
+      this.follow={item,until:this.ix.fireworks.time+(item.boom?3.7:6.6)};
+      return;
+    }
     if (this.held?.orb) {
       const drop = this.ix.world.starDrop;
       const cup = drop.aimed(this.raycaster.ray);
@@ -1545,6 +1605,15 @@ export class DesktopControls {
         const turn = (returning ? yaw : Math.atan2(-dir.x, -dir.z)) - this.yaw;
         this.yaw += Math.atan2(Math.sin(turn), Math.cos(turn)) * k;
         this.pitch += ((returning ? pitch : this.follow.skip ? (remaining > 4.6 ? 0.08 : 0.33) : 0.64) - this.pitch) * k;
+      } else if (item.flyer && item.state==='air') {
+        this.atStand=false;
+        const d=_v1.copy(item.root.position).sub(ix.camera.getWorldPosition(_v2));
+        const k=1-Math.exp(-dt*3.6);
+        const turn=Math.atan2(-d.x,-d.z)-this.yaw;
+        if(d.lengthSq()>9){
+          this.yaw+=Math.atan2(Math.sin(turn),Math.cos(turn))*k;
+          this.pitch+=(Math.atan2(d.y,Math.hypot(d.x,d.z))-this.pitch)*k;
+        }
       } else if (item.state === 'active' && ix.fireworks.items.has(item)) {
         this.atStand = false;
         // Desktop spectator only. The headset always stays under head tracking.
@@ -1584,6 +1653,7 @@ export class DesktopControls {
     else if (hit?.payload) msg = 'Load ' + hit.payload;
     else if (!this.held && hit?.radio) msg = 'Tune the radio · Look over the lake';
     else if (hit?.travel) msg = 'Go to: ' + SPOT_NAMES[hit.travel];
+    else if (this.held?.flyer) msg = actionFor(this.held)+' · Tap the sky to throw · E to put down';
     else if (this.held?.orb) msg = this.held.design.name + ' · Tap the cup to launch or the lake to skip';
     else if (this.held?.isTorch) msg = 'Torch · Touch a fuse or tap a firework';
     else if (this.held?.beltPts) msg = 'Crackers · Tap to toss, then tap to light';

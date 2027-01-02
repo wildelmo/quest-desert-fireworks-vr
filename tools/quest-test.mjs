@@ -170,6 +170,46 @@ try {
     await step();
     checks.starSkip = !r.held && drop.skips === 1 && drop.shots === 2;
     console.log('Star Drop', JSON.stringify(checks));
+    // Use real Touch edges for both launches, then accelerate only the
+    // flight clock. The catch must resolve against the new tracked palm.
+    const [jet,boom] = world.flyers;
+    const throwToy = async toy => {
+      await lookAt(toy.home);
+      await button(right,1,1);
+      await step();
+      const held = r.held===toy && !interactions.ghost.visible;
+      await lookAt(new THREE.Vector3(1,6,-26));
+      await select();
+      await button(right,1,0);
+      await step();
+      return held && !r.held && toy.state==='air';
+    };
+    const fly = (toy,seconds) => {
+      for(let n=0;n<seconds*72;n++) toy.update(1/72,fireworks.time,interactions);
+    };
+    checks.jet = await throwToy(jet);
+    fly(jet,3);
+    checks.jetLoop = jet.root.position.y>10 && jet.spool>0;
+    fly(jet,5);
+    checks.jetRestocked = jet.state==='idle' && !jet.sound;
+    checks.boomerang = await throwToy(boom);
+    fly(boom,2.65);
+    checks.longThrow = boom.root.position.z < -31;
+    const palm=window.__app.camera.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(.42,.03,-.45));
+    await moveGrip(palm);
+    fly(boom,4);
+    checks.catch = r.held===boom && boom.catches===1 && !boom.sound;
+    // A second squeeze and trigger can launch a caught toy again.
+    await button(right,1,1);
+    await step();
+    await lookAt(new THREE.Vector3(2,7,-23));
+    await select();
+    await button(right,1,0);
+    await step();
+    checks.rethrow = !r.held && boom.throws===2;
+    boom.reset();
+    await moveGrip(origin);
+    console.log('Flight toys',JSON.stringify(checks));
     // The launch console: point at the stick with the screen right behind it
     const { launch } = world, desk = launch.console;
     const tip = (h) => h.barWorldPos(new THREE.Vector3());

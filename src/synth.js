@@ -959,6 +959,23 @@ export function renderThud(ctx, seed = 1) {
   return toBuffer(ctx, [M], sr);
 }
 
+// Tiny ducted fan. Integer cycles keep the rotor phase continuous as the
+// spatial voice loops and its pitch tracks the speed of the toy.
+export function renderMicrojet(ctx) {
+  const sr=ctx.sampleRate, m=new Float32Array(sr);
+  const rand=mulberry32(176);
+  let low=0, high=0;
+  for(let i=0;i<m.length;i++) {
+    const p=TWO_PI*i/sr, n=rand()*2-1;
+    low+=(n-low)*.42;
+    high+=(low-high)*.036;
+    m[i]=(low-high)*(.67+.16*Math.sin(p*57))+.058*Math.sin(p*698+.9*Math.sin(p*7))+
+      .029*Math.sin(p*1396)+.036*Math.sin(p*226);
+  }
+  normalize([m],.49);
+  return toBuffer(ctx,[m],sr);
+}
+
 // Shortwave squelch on an old portable. Three gates in a single band of
 // noisy static, each briefly catching a slipping heterodyne.
 export function renderReceiver(ctx) {

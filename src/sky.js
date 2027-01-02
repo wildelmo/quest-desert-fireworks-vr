@@ -8,7 +8,7 @@ import { CELL } from './particles.js';
 const SKY_RADIUS = 1500;
 
 function createSkyDome(pool) {
-  const geo = new THREE.SphereGeometry(SKY_RADIUS, 64, 38);
+  const geo = new THREE.SphereGeometry(SKY_RADIUS, 52, 28);
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,

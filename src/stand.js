@@ -88,9 +88,10 @@ const brass = new THREE.MeshStandardMaterial({
   roughness: 0.31,
   emissive: 0x431f05,
 });
-const emerald = new THREE.MeshStandardMaterial({ color: 0x0c3639, roughness: 0.42, emissive: 0x031113 });
+const enamel = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .57 });
+const emerald = new THREE.Color(0x104045);
 const bulb = new THREE.MeshBasicMaterial({ color: 0xffda84, toneMapped: false });
-const ash = new THREE.MeshStandardMaterial({ color: 0x2c1d29, roughness: 0.82 });
+const ash = new THREE.Color(0x2c1d29);
 function signMaterial(map, light = 0.54) {
   return new THREE.MeshStandardMaterial({
     map,
@@ -128,6 +129,14 @@ export function buildStand(scene) {
   });
   const batches = new Map();
   function part(m, geo, x, y, z) {
+    // The painted rails and socket inserts share a draw. Reserve the
+    // separate metallic finish for the brass that catches the lamps.
+    if (m.isColor) {
+      const colors=new Float32Array(geo.attributes.position.count*3);
+      for(let i=0;i<colors.length;i+=3) m.toArray(colors,i);
+      geo.setAttribute('color',new THREE.BufferAttribute(colors,3));
+      m=enamel;
+    }
     if (!batches.has(m)) batches.set(m, []);
     batches.get(m).push(geo.translate(x, y, z));
   }

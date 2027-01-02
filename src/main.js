@@ -168,6 +168,7 @@ function attractStart() {
   if (!attract.enabled) return;
   for (const ball of world.starDrop.balls) world.starDrop.reset(ball);
   world.starDrop.skipReady = 0;
+  for(const toy of world.flyers) toy.reset();
   world.visitors.enabled = false;
   world.visitors.reset();
   stage.leave();

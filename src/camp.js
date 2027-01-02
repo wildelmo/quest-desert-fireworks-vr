@@ -63,7 +63,7 @@ function campMaterial(fire, lamp) {
 
 // Each piece is authored in its prop's own frame. Flatten transforms at
 // construction so the chairs, rivets, hardware and lamps have no tick cost.
-function kit() {
+export function propKit() {
   const positions = [], normals = [], colors = [], finishes = [], tex = [];
   const origin = new T.Matrix4(), rot = new T.Quaternion(), delta = new T.Vector3();
   function place(x, y, z, yaw = 0) {
@@ -110,7 +110,7 @@ function kit() {
 }
 
 function trailer(rack, decals) {
-  const k = kit(), { add,box,bar,face,surface } = k;
+  const k = propKit(), { add,box,bar,face,surface } = k;
   // Cross sections run from the open galley to the rounded towing end.
   const roof = [[.03,2.12],[-.36,2.32],[-.82,2.415],[-1.54,2.48],[-2.1,2.45],
     [-2.54,2.32],[-2.93,2.06],[-3.23,1.69],[-3.41,1.24],[-3.45,.87],[-3.41,.58],[-3.34,.38]];
@@ -250,6 +250,32 @@ function receiver(k,x,z) {
   return new T.Vector3(-.068,.65,.04).applyMatrix4(k.origin);
 }
 
+// A brass cradle with runway stripes, just beyond the Star Drop cup.
+export const jetHome = new T.Vector3(2.47,yAt(2.47,-1.71)+1.18,-1.71);
+function jetStand(k,decals,obstacles) {
+  const {x,y,z}=jetHome;
+  k.place(x,y-1.18,z,-.95);
+  const {box,bar}=k;
+  box(0,.045,0,.47,.09,.41,ivory,walnut);
+  box(0,.47,0,.17,.87,.2,ivory,walnut);
+  for (const s of [-1,1]) {
+    bar([s*.18,.08,0],[s*.065,.38,0],.025,brass);
+    box(s*.11,.96,0,.012,.022,.37,ivory,null,2);
+    box(s*.19,.931,0,.05,.061,.39,red);
+    box(s*.19,.94,.2,.025,.014,.015,0xffab42,null,2);
+  }
+  box(0,.91,0,.444,.068,.39,ivory,walnut);
+  box(0,.942,0,.35,.025,.389,0x111828,null,.35);
+  box(0,.78,.104,.155,.075,.01,red);
+  box(0,.714,.104,.155,.017,.01,ivory);
+  bar([0,.957,0],[0,1.135,0],.014,brass);
+  box(0,1.135,0,.044,.025,.08,black);
+  decals.addStatic(x,z,.47,.46,.86);
+  const support={x,z,radius:.38};
+  obstacles.push(support);
+  return support;
+}
+
 function pedestal(k,det) {
   const {box} = k, p=det.root.position;
   k.place(p.x,p.y-.55,p.z,det.root.rotation.y);
@@ -271,7 +297,7 @@ export function buildCamp(scene,stand,fire,det,decals,obstacles) {
   const {rack,lamp} = stand;
   const mat = campMaterial(fire,lamp);
   rack.add(trailer(rack,decals).batch('Desert Bloom · galley',mat));
-  const k=kit(), furnishings=[];
+  const k=propKit(), furnishings=[];
   for (const [x,z,r] of [[-2.98,2.75,.56],[-1.98,4.03,.56],[.55,2.16,.55]]) {
     decals.addStatic(x,z,.76,.68,.86);
     const block={x,z,radius:r};
@@ -280,6 +306,7 @@ export function buildCamp(scene,stand,fire,det,decals,obstacles) {
     if(x<0) chair(k,x,z,fire.pos,decals);
   }
   const dial = receiver(k,.55,2.16);
+  furnishings.push(jetStand(k,decals,obstacles));
   pedestal(k,det);
   decals.addStatic(det.root.position.x,det.root.position.z,.62,.59,.88);
   scene.add(k.batch('Desert Bloom · fireside',mat));
@@ -306,6 +333,11 @@ export function campFootprint(rack,furnishings=[]) {
   }
   return {
     blocked,
+    hitsTrailer(p) {
+      local.copy(p).applyMatrix4(inv);
+      return Math.abs(local.x)<1.31 && local.y<2.53 && local.z> -3.52 &&
+        (local.z<.06 || (local.y>2.2 && local.z<.97));
+    },
     limitWalk(head,delta) {
       if (head.y>4 || Math.abs(head.x)>9 || Math.abs(head.z)>8 || blocked(head)) return;
       step.copy(head);

@@ -15,6 +15,7 @@ import { createPlaya } from './playa.js';
 import { createSky, createNightEnvMap, MOON_DIR } from './sky.js';
 import { FinaleShow } from './show.js';
 import { StarDrop } from './star-drop.js';
+import { Flyer } from './jet.js';
 import { Visitors } from './visitors.js';
 import { buildCamp } from './camp.js';
 import { buildStand } from './stand.js';
@@ -1420,6 +1421,7 @@ export function createWorld(scene, fireworks, pool, audio) {
   show.onEnd = () => detonator.rearm();
 
   const launch = new LaunchSite(scene, fireworks, pool, audio);
+  const flyers = [new Flyer(scene,pool,audio,camp), new Flyer(scene,pool,audio,camp,true)];
   const visitors = new Visitors(scene, lake, pool, audio, camp.radio,
     () => launch.spot.id === 'camp' && !launch.busy && !show.running && detonator.anim !== 'down');
   launch.blocked = () => show.running || detonator.anim === 'down';
@@ -1461,7 +1463,7 @@ export function createWorld(scene, fireworks, pool, audio) {
     torch,
     restocker,
     lanternLight,
-    campfire, camp, visitors,
+    campfire, camp, visitors, flyers,
     detonator,
     show,
     stand,

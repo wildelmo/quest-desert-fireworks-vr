@@ -161,6 +161,16 @@ try {
     held.visitorCalls = renderer.info.render.calls;
     held.visitorTriangles = renderer.info.render.triangles + extra / 3;
     checks.visitorBudget = held.visitorCalls <= 78 && held.visitorTriangles < 96000 && lights() === 6;
+    for (const toy of world.flyers) {
+      toy.root.position.copy(camera.getWorldPosition(new THREE.Vector3()));
+      toy.release(null,new THREE.Vector3(0,1,-5));
+      for(let i=0;i<72;i++) toy.update(1/72,fireworks.time,interactions);
+    }
+    renderer.render(scene,camera);
+    held.withBothFlying = renderer.info.render.calls;
+    held.flightTriangles = renderer.info.render.triangles + extra/3;
+    checks.flightBudget = held.withBothFlying<=78 && held.flightTriangles<96000 && lights()===6;
+    for (const toy of world.flyers) toy.reset();
     visitors.reset();
     renderer.xr.dispatchEvent({ type: 'sessionend' });
     checks.restoreLights = lights() === desktopLights;
