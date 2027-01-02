@@ -9,7 +9,7 @@ supports Meta Quest, desktop browsers and touch screens.
 ## Take the controls
 
 - **Free play** opens on the shore. Click or tap the sky to place a burst. Hold and
-  sweep to draw a line of smaller shells. Pick Crown, Bloom, Orbit, Willow, Frost or
+  sweep to fire a line of smaller shells. Pick Crown, Bloom, Orbit, Willow, Frost or
   Cascade from the tray or use **1–6**. **Space** fires at the center.
   Try a single **Crown** for a falling gold canopy with a delayed turquoise core.
   **Orbit** sends two blue chasers around a pink globe. Rapid taps and held
@@ -86,20 +86,6 @@ change views during the flight.
 - If you are still at its feet at zero, everything goes white and you wake up at camp.
 
 The show and a launch take turns, so the headset only ever draws one of them.
-
-## Skywriting
-
-![A heart drawn in pink sparks above the lake](docs/skywriting.jpg)
-
-Choose **Bloom** and draw a heart in one stroke. As you draw, a trail of lights
-marks the shape in the sky. Release to send up a firework that bursts into your
-drawing. Try recording a loop, then layer a second shape over the first in another color.
-
-- **Quest** — point an empty hand up and hold **Grip** to draw. Release to launch
-  or press the trigger to cancel. Use **A** or **X** to pick a color before drawing.
-- **Mouse or touch** — enter **Free play**, select **Draw** and drag above the horizon.
-  Release to launch. Tap **Draw** again to return to regular shots. **D** toggles
-  drawing and **Escape** cancels it.
 
 ## Sunbird and Crescent
 
@@ -214,7 +200,6 @@ The game is a static web page — WebXR needs a **secure (HTTPS) origin**, so ei
 **Controls (VR)**
 
 - **Empty hand pointed upward** — trigger to launch, hold for a volley
-- **Skywriting** — hold Grip in the sky to draw, release to launch or tap the trigger to cancel
 - **A / X** — cycle effects forward or backward
 - **B** — start or stop the display
 - **Y** — record, loop, clear
@@ -348,7 +333,7 @@ To audition any recipe without a headset: `node tools/render-sounds.mjs out whoo
 ```sh
 npm ci             # development dependencies only
 npm start          # http://localhost:8080
-npm test           # audio, frame metrics, skywriting, aiming, loops, trails and teleport math
+npm test           # audio, frame metrics, aiming, loops, trails and teleport math
 npm run test:stage # touch, mouse, keyboard, planting, volleys, exit flag and loop replay
 npm run test:effects # pattern geometry, delayed blooms, trails and emitter cleanup
 npm run test:quest # Quest 3 stereo, controllers, fireworks, locomotion and directed teleport

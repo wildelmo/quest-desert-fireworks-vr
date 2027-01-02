@@ -339,7 +339,7 @@ b {
   gap: clamp(10px, 4vw, 30px);
 }
 /* Clear the view of the pad. Tapping the sky still sends up a firework. */
-.launching :is(#choices, #draw, #loop, #camp) {
+.launching :is(#choices, #loop, #camp) {
   display: none;
 }
 .launching #dock {
@@ -438,14 +438,6 @@ b {
 }
 #fly {
   color: var(--gold);
-}
-#draw {
-  gap: 0.34em;
-}
-#draw[aria-pressed='true'] {
-  color: var(--gold);
-  text-decoration: underline;
-  text-underline-offset: 5px;
 }
 @media (max-width: 390px) {
   .links {

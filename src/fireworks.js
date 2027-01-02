@@ -11,7 +11,6 @@ import { randRange, randPick, clamp, mulberry32 } from './utils.js';
 import { CELL } from './particles.js';
 import { breakEcho, launchEcho } from './echo.js';
 import { traceArch } from './echo-shore.js';
-import { writeBurst } from './skywriting.js';
 import { updateBloom } from './bloom.js';
 import { COLLECTION } from './collection.js';
 import { wrapper } from './stand.js';
@@ -206,7 +205,7 @@ const STAR5_PTS = (() => {
 // The new-generation patterns carry their own texture — dark phases before
 // pops, silent swarms, planar shapes, bare flares. The generic white sparkle
 // halo the classic breaks get would pollute all of them, so they sit it out.
-const SELF_TEXTURED = new Set(['skywriting', 'thousandbloom', 'bees', 'fish', 'dragoneggs',
+const SELF_TEXTURED = new Set(['thousandbloom', 'bees', 'fish', 'dragoneggs',
   'spider', 'farfalle', 'tourbillon', 'heart', 'smiley', 'star5', 'flare',
   'strobewillow', 'lampare']);
 
@@ -2178,7 +2177,7 @@ export class FireworksSystem {
         if (opts.burst === false) this._fizzle(p, palette);
         else {
           this.burst(p, {
-            pattern: opts.pattern, size, palette, drawing: opts.drawing,
+            pattern: opts.pattern, size, palette,
             // default report class scales with the shell, same mapping the
             // rocket bursts use — callers only override for odd shells
             sound: opts.sound !== undefined ? opts.sound
@@ -3241,14 +3240,6 @@ export class FireworksSystem {
     };
 
     switch (pattern) {
-      case 'skywriting': {
-        writeBurst(pool, pos, time, spec.drawing);
-        this.audio.play('crackle', pos, {
-          gain: 0.66, startDelay: 0.84, send: 0.36, refDistance: 14, delayBySound: true,
-        });
-        break;
-      }
-
       case 'prism': {
         // Eight wedges with a smaller sphere that relights from cool to warm.
         // Angular groups stay distinct even after the outer rays begin to fall.

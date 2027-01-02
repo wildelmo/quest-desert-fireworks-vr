@@ -104,25 +104,33 @@ try {
     checks.radioAim = hand('right')._overSpot === 'Tune radio';
     await select();
     checks.radio = world.visitors.mesh.visible && world.visitors.age>0;
-    const pen = hand('right').pen;
-    const beforeDraw = director.shots;
-    await lookAt(new THREE.Vector3(-5, 10, -18));
-    await button(right, 1, 1);
-    await step();
-    await lookAt(new THREE.Vector3(0, 16, -18));
-    await lookAt(new THREE.Vector3(5, 10, -18));
-    checks.skyPreview = pen.active && pen.guide?.visible && pen.count > 20 && !hand('right').held;
-    await button(right, 1, 0);
-    await step();
-    checks.skyDrawn = !pen.active && !pen.guide?.visible && director.shots === beforeDraw + 1;
-    await button(right, 1, 1);
-    await step();
-    await lookAt(new THREE.Vector3(1, 16, -18));
-    await select();
-    await button(right, 1, 0);
-    await step();
-    checks.skyCancel = !pen.active && director.shots === beforeDraw + 1;
-    console.log('Skywriting', JSON.stringify(checks));
+    // Grip can close on empty air. Sweeping it across the sky must
+    // leave the launcher and the recording untouched on both hands.
+    const beforeGrip = director.shots;
+    director.toggleLoop();
+    for (const device of [right, left]) {
+      const side = device === right ? 'right' : 'left';
+      const sky = async (x, y) => {
+        const target = player.worldToLocal(new THREE.Vector3(x, y, -18));
+        await remote('look_at', { device, target });
+        await step();
+      };
+      await sky(-5, 10);
+      await button(device, 1, 1);
+      await step();
+      await sky(0, 16);
+      await sky(5, 10);
+      const h = hand(side);
+      checks[side + 'EmptyGrip'] = h._gripDown && !h.held && !h.painting &&
+        !window.__app.scene.getObjectByName('Skywriting') && director.shots === beforeGrip;
+      await button(device, 1, 0);
+      await step();
+      checks[side + 'SilentRelease'] = !h._gripDown && director.shots === beforeGrip &&
+        director.cues.length === 0;
+    }
+    director.toggleLoop();
+    checks.emptyRecording = director.mode === 'idle';
+    console.log('Empty grip', JSON.stringify(checks));
     // Take a ball by ray, aim at the cup and release without moving
     // the player's head. Then pick up another with a close hand.
     const drop = world.starDrop;

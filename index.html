@@ -16,7 +16,7 @@
     if (/\b(?:OculusBrowser|MetaQuestBrowser|Quest(?: [23]S?| Pro)?|Mobile VR)\b/i.test(navigator.userAgent))
       document.documentElement.classList.add('headset');
   </script>
-  <link rel="stylesheet" href="style.css?v=36">
+  <link rel="stylesheet" href="style.css?v=39">
   <script type="importmap">
     {
       "imports": {
@@ -32,7 +32,7 @@
         "./src/stardust.js": "./src/stardust.js?v=35",
         "./src/flight-panel.js": "./src/flight-panel.js?v=34",
         "./src/launch-console.js": "./src/launch-console.js?v=34",
-        "./src/conductor.js": "./src/conductor.js?v=36",
+        "./src/conductor.js": "./src/conductor.js?v=39",
         "./src/trails.js": "./src/trails.js?v=34",
         "./src/title.js": "./src/title.js?v=34",
         "./src/playa.js": "./src/playa.js?v=36",
@@ -40,8 +40,7 @@
         "./src/echo-shore.js": "./src/echo-shore.js?v=34",
         "./src/shore.js": "./src/shore.js?v=34",
         "./src/teleport.js": "./src/teleport.js?v=36",
-        "./src/input.js": "./src/input.js?v=38",
-        "./src/skywriting.js": "./src/skywriting.js?v=34",
+        "./src/input.js": "./src/input.js?v=39",
         "./src/sky.js": "./src/sky.js?v=37",
         "./src/terrain.js": "./src/terrain.js?v=36",
         "./src/world.js": "./src/world.js?v=37",
@@ -49,7 +48,7 @@
         "./src/show.js": "./src/show.js?v=36",
         "./src/audio.js": "./src/audio.js?v=37",
         "./src/tin-toys.js": "./src/tin-toys.js?v=34",
-        "./src/fireworks.js": "./src/fireworks.js?v=34",
+        "./src/fireworks.js": "./src/fireworks.js?v=39",
         "./src/particles.js": "./src/particles.js?v=34",
         "./src/shelf.js": "./src/shelf.js?v=34",
         "./src/xr-performance.js": "./src/xr-performance.js?v=34",
@@ -102,10 +101,8 @@
     <form method="dialog"><button class="circle" aria-label="Close"><svg><use href="#cross"/></svg></button></form>
     <h2>Controls</h2>
     <h3>Free play</h3>
-    <p>Choose a firework. Click or tap anywhere in the sky to launch it. Drag to paint a volley. Keys <b>1–6</b> change effects. <b>Space</b> fires at center.</p>
+    <p>Choose a firework. Click or tap anywhere in the sky to launch it. Drag to fire a volley. Keys <b>1–6</b> change effects. <b>Space</b> fires at center.</p>
     <p>Choose <b>Record loop</b> to capture up to 20 seconds of launches. Press again to loop your sequence and play along. Press once more to clear it. Use <b>L</b> on a keyboard or <b>Y</b> on Quest.</p>
-    <h3>Skywriting</h3>
-    <p>In Free play, choose a color and tap <b>Draw</b> or press <b>D</b>. Trace a shape above the horizon and release. Tap Draw again for regular launches. In VR, point an empty hand at the sky and hold <b>Grip</b> to draw. Release to launch or tap the trigger to cancel. Record loop remembers your shapes, too.</p>
     <h3>Meta Quest</h3>
     <p>Open this page in Quest Browser and select <b>Enter VR</b>. Point either empty hand toward the sky and squeeze the trigger. <b>A / X</b> change effects. <b>B</b> starts or stops the show.</p>
     <p>Point at a firework and hold <b>Grip</b> to take it. Aim at a gold ring and press the trigger to plant. Release the grip, point at the firework and tap the trigger to light it. With several planted, aim at one and press <b>A</b> or <b>X</b> to light the row. You can also reach, plant and use the torch by hand. Aim at the <b>EXIT</b> flag and press the trigger to leave.</p>
@@ -142,7 +139,6 @@
       <div id="payloads" hidden role="group" aria-label="Firework payload"></div>
       <div class="links">
         <button id="camp">Sandbox</button>
-        <button id="draw" aria-pressed="false" title="Skywriting (D)"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 21c4-8 8 4 12-2M7 15l1-4 9-9a2 2 0 0 1 3 3l-9 9zM15 4l3 3"/></svg>Draw</button>
         <button id="loop">Record loop</button>
         <button id="show-toggle">Watch show</button>
         <button id="launch-rocket">Rocket</button>
@@ -159,6 +155,6 @@
   </nav>
   <div id="hud"></div>
   <div id="fps" hidden></div>
-  <script type="module" src="src/main.js?v=38"></script>
+  <script type="module" src="src/main.js?v=39"></script>
 </body>
 </html>
