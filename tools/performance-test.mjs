@@ -170,7 +170,20 @@ try {
     held.withBothFlying = renderer.info.render.calls;
     held.flightTriangles = renderer.info.render.triangles + extra/3;
     checks.flightBudget = held.withBothFlying<=78 && held.flightTriangles<96000 && lights()===6;
+    // At the loop crest all eight flare pairs have fired. Upload the
+    // particles and the shared trail strip before measuring this frame.
+    const [jet] = world.flyers;
+    for (let i = 1; i <= 194; i++) {
+      for (const toy of world.flyers) toy.update(1/72, fireworks.time + i/72, interactions);
+    }
+    pool.update(fireworks.time + 194/72, 800, 600);
+    renderer.render(scene, camera);
+    held.flareCalls = renderer.info.render.calls;
+    held.flareTriangles = renderer.info.render.triangles + extra / 3;
+    checks.flareBudget = jet.nextFlare === 8 && pool.trails.mesh.visible &&
+      held.flareCalls <= 78 && held.flareTriangles < 96000 && lights() === 6;
     for (const toy of world.flyers) toy.reset();
+    pool.trails.clear();
     visitors.reset();
     renderer.xr.dispatchEvent({ type: 'sessionend' });
     checks.restoreLights = lights() === desktopLights;

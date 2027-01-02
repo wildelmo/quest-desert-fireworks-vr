@@ -28,7 +28,7 @@ supports Meta Quest, desktop browsers and touch screens.
   chrysanthemums. Add your own shots during the performance. The controls fade
   after four seconds of inactivity. Move the pointer or tap to bring them back.
 - **Enter VR** is the only menu button in Quest Browser. Desktop browsers keep
-  the full menu, including VR when available. You start beside the trailer. Point an empty hand up and squeeze
+  the full menu, including VR when available. You start beside the low fireworks counter. Point an empty hand up and squeeze
   either trigger to launch. Hold to sweep out a volley. **A** selects the next
   effect, **X** the previous one and **B** starts or stops the show.
   Hold the right stick forward to aim a teleport. Twist your wrist to turn
@@ -105,14 +105,19 @@ drawing. Try recording a loop, then layer a second shape over the first in anoth
 
 The little runway between Star Drop and the launch desk holds two flight toys.
 
-- **Sunbird** is the silver jet on top. Aim over the water for a banked loop
-  with twin amber and blue trails.
-- **Crescent** is the chrome boomerang on the front. It glides for about
+- **Sunbird** is the silver jet on top. Your glove holds it from below.
+  Point the controller across the lake and toss straight forward. Three pairs
+  of gold flares fan out on the climb and five more peel away at the top
+  of the loop.
+- **Crescent** is the chrome boomerang on the front. Pinch it by a tip
+  and flick it forward. It glides for about
   0.6 seconds before its motor kicks in. When it turns back, raise either
   empty hand to shoulder height. Hold it out a little for the catch.
   The boomerang waits briefly if your hands are busy, then returns to the stand.
 
-On Quest, hold **Grip**, make a throwing motion and release. To launch from
+On Quest, the gloves follow your wrists. **Grip** curls the fingers and the
+trigger bends the index finger. Hold **Grip** to pick up a toy, then release
+mid-swing. You can grab either wing or aim at the toy from a distance. To launch from
 a seat, keep holding **Grip**, aim and tap the trigger. After a catch,
 squeeze **Grip** again to throw or gently let go to put the toy down.
 In desktop **Sandbox**, click a toy and then click the sky. The boomerang
@@ -120,7 +125,7 @@ returns to your hand automatically. Press **E** to drop it.
 
 ## The Desert Bloom campsite
 
-![The fire ring and folding chairs beside the Desert Bloom trailer](docs/desert-bloom.jpg)
+![The fire ring and folding chairs beside the Desert Bloom counter](docs/desert-bloom.jpg)
 
 Listen for three bursts of static. To tune in right away, turn around at camp,
 point an empty hand at the radio on the cooler and tap the trigger. Look over

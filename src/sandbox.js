@@ -30,6 +30,20 @@ export function pointed(ix, caster) {
   }
   for (const item of ix.grabbables()) {
     if (item.holder) continue;
+    if (item.flyer) {
+      // Sweep both blades and the fuselage. Aiming at an actual wingtip
+      // should work from the shelf as well as reaching for it by hand.
+      for (const span of item.spans) {
+        item.root.localToWorld(a.copy(span.start));
+        item.root.localToWorld(b.copy(span.end));
+        if (ray.distanceSqToSegment(a, b, point, v) > item.pickRadius ** 2) continue;
+        const distance = point.distanceTo(ray.origin);
+        if (distance >= nearest || distance < .12) continue;
+        hit = { item, point: v.clone(), distance };
+        nearest = distance;
+      }
+      continue;
+    }
     const kind = item.type?.kind;
     const stocked = item.state === 'idle' && !item.isTorch;
     const min = stocked && (kind === 'rocket' || kind === 'pinwheel') ? 1.05 - item.root.position.y : 0;
@@ -198,19 +212,24 @@ export function createPads(scene) {
   };
   return marks;
 }
-// Only set the yaw when snapping to a new pose. A direct physical
-// grab keeps its original orientation, and wrist rotation stays free.
+// Only set the yaw at pickup. The rest of the gesture tracks wrist rotation.
 function faceBadge(item, camera, origin) {
   camera.getWorldPosition(v).sub(origin);
   item.root.rotateY(Math.atan2(v.x, v.z));
 }
 
-export function pickupPose(item, holder, camera) {
+export function pickupPose(item, holder, camera, near=false) {
   if (item.beltPts) return;
-  const grip = item.type?.kind === 'rocket' ? item.type.stickLen - item.type.bodyLen - 0.1 : item.grabY;
+  let grip = item.type?.kind === 'rocket' ? item.type.stickLen - item.type.bodyLen - 0.1 : item.grabY;
   item.root.scale.setScalar(1);
-  holder.getWorldQuaternion(item.root.quaternion).invert();
-  if (item.type?.kind === 'rocket') faceBadge(item, camera, holder.getWorldPosition(a));
+  if(near) {
+    // Close grabs keep the existing tilt and the actual point along a
+    // handle. Remove the loose reach offset so the stick sits in the fist.
+    const local=item.root.worldToLocal(holder.getWorldPosition(a));
+    if(item.isTorch || item.type.kind==='rocket' || item.type.kind==='pinwheel')
+      grip=Math.max(.055,Math.min(item.isTorch ? .54 : item.grabTop - .055,local.y));
+  } else holder.getWorldQuaternion(item.root.quaternion).invert();
+  if (!near && item.type?.kind === 'rocket') faceBadge(item, camera, holder.getWorldPosition(a));
   item.root.position.set(0, -grip, 0).applyQuaternion(item.root.quaternion);
 }
 export function actionFor(item) {

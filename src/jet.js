@@ -1,8 +1,9 @@
 // Two toys on one launcher. Local forward is -Z, just like a controller.
 // Neither the stunt pilot nor the magnetic catch moves the player's view.
 import * as T from 'three';
+import { flyerGrip } from './grips.js';
 import { jetHome, propKit } from './camp.js';
-import { traceArch } from './echo-shore.js';
+import { sparkLife, traceArch } from './echo-shore.js';
 import { terrainHeight } from './terrain.js';
 import { LAKE_Y, onLake } from './playa.js';
 import { clamp, smoothstep } from './utils.js';
@@ -15,6 +16,21 @@ const up = new T.Vector3(0, 1, 0),
   forward = new T.Vector3(0, 0, -1);
 const temp = new T.Vector3(),
   last = new T.Vector3();
+
+// Staggered pairs on the climb and across the crown of the loop.
+// Time from release, outward speed, lift. Faster outer arcs leave first.
+const flares = [
+  [1.14, 7.6, 2.2],
+  [1.28, 5.1, 3.1],
+  [1.42, 2.8, 3.8],
+  [3.09, 12.2, 2.4],
+  [3.2, 10.2, 3.6],
+  [3.31, 8, 4.5],
+  [3.42, 5.6, 5.2],
+  [3.53, 3.2, 5.6],
+];
+const orange = new T.Color(0xff6617),
+  ivory = new T.Color(0xffefba);
 
 // Strips of horizon, bright sky and amber sand in the polished skin.
 // Nav lights, hot nozzles, canopy and paint are part of the same mesh.
@@ -87,6 +103,9 @@ function dart() {
   k.add(new T.SphereGeometry(1, 14, 8).scale(0.033, 0.04, 0.091).translate(0, 0.035, -0.076), 0x386692, null, 1);
   k.add(new T.TorusGeometry(0.032, 0.003, 4, 14).scale(1, 1.17, 1).translate(0, 0.036, -0.065), chrome, null, 1);
 
+  // Thin pinching rail beneath the fuselage, between the air intakes.
+  k.box(0, -0.048, 0, 0.022, 0.034, 0.084, navy);
+  k.box(0, -0.061, 0, 0.023, 0.006, 0.071, paint);
   // Airfoil sections. Chord and thickness diminish at each swept tip.
   for (const side of [-1, 1]) {
     const wing = (u, v, tail) => {
@@ -282,13 +301,22 @@ export class Flyer {
     this.root = boom ? crescent() : dart();
     this.design = { name: this.root.name };
     this.grabY = this.grabTop = 0;
-    this.pickRadius = 0.18;
+    // Local segments for the wings and fuselage. Both reach and ray
+    // selection use these so the tip works in either interaction mode.
+    this.spans = [-1, 1].map(
+      (side) =>
+        new T.Line3(new T.Vector3(0, 0, boom ? -0.064 : 0), new T.Vector3(side * 0.245, 0, boom ? 0.11 : 0.135)),
+    );
+    if (!boom) this.spans.push(new T.Line3(new T.Vector3(0, 0, -0.27), new T.Vector3(0, 0, 0.21)));
+    this.pickRadius = 0.12;
     this.type = { kind: 'flyer', bodyR: 0.15 };
     this.home = jetHome.clone();
     if (boom) this.home.add(new T.Vector3(0.0, -0.535, 0.166).applyAxisAngle(up, -0.95));
     this.wake = ribbons(scene, boom);
     this.vel = new T.Vector3();
     this.dest = new T.Vector3();
+    this.landing = new T.Quaternion();
+    this.releasePose = new T.Quaternion();
     this.right = new T.Vector3();
     this.throws = 0;
     this.catches = 0;
@@ -310,11 +338,10 @@ export class Flyer {
     this.age = this.spool = this.hover = 0;
     this.returning = false;
   }
-  grab(holder) {
+  grab(holder, handedness) {
     this.state = 'held';
     holder.add(this.root);
-    this.root.position.set(0, 0.067, -0.092);
-    this.root.rotation.set(0.1, 0, 0);
+    flyerGrip(this.boom, handedness, this.root.position, this.root.quaternion);
     this.root.material.uniforms.motor.value = 0;
     this.wake.clear();
     this.sound?.stop(0.12);
@@ -323,6 +350,7 @@ export class Flyer {
   release(owner, velocity) {
     this.age = this.hover = this.spool = this.spark = this.spin = 0;
     this.owner = owner;
+    this.nextFlare = 0;
     this.returning = false;
     this.vel.copy(velocity ?? temp.set(0, 0, 0));
     const h = Math.hypot(this.vel.x, this.vel.z);
@@ -339,8 +367,8 @@ export class Flyer {
     this.bank = owner?.handedness === 'left' ? -1 : 1;
     this.right.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw)).multiplyScalar(this.bank);
     this.speed = clamp(this.vel.length(), 2.4, 13);
-    this.pitch = clamp(Math.atan2(this.vel.y, h), this.boom ? -0.17 : -0.32, 0.92);
-    this.root.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
+    this.pitch = clamp(Math.atan2(this.vel.y, h), this.boom ? -0.17 : -0.12, 0.92);
+    this.releasePose.copy(this.root.quaternion);
     this.audio.play('swing', this.root.position, { gain: 0.38, rate: 1.28, refDistance: 1.8 });
     owner?.pulse?.(0.26, 42, 1);
   }
@@ -390,6 +418,76 @@ export class Flyer {
     });
     this.audio.play('whoosh', this.root.position, { gain: 0.19, rate: 1.55, refDistance: 3.5 });
   }
+  flarePair(time) {
+    const [age, spread, lift] = flares[this.nextFlare++];
+    const crest = age > 3;
+    if (age === flares[0][0] || age === flares[3][0])
+      this.audio.play('shot', this.root.position, { gain: 0.25, refDistance: 6, rate: crest ? 1.24 : 1.62 });
+
+    const drag = 0.62,
+      gravity = 0.78;
+    for (let side = -1; side <= 1; side += 2) {
+      const p = temp
+        .set(side * this.bank * 0.185, 0, 0.115)
+        .applyQuaternion(this.root.quaternion)
+        .add(this.root.position);
+      // Fan across the player's view even when the jet is inverted.
+      const vx = this.vel.x * 0.34 + side * this.right.x * spread;
+      const vy = this.vel.y * 0.22 + lift;
+      const vz = this.vel.z * 0.34 + side * this.right.z * spread;
+      const life = sparkLife(p.x, p.y, p.z, vx, vy, vz, crest ? 2.55 : 1.68, gravity, drag);
+      if (life <= 0) continue;
+      this.pool.trails.add(p, vx, vy, vz, time, life, orange, ivory, crest ? 1.48 : 1.02, 2.2, drag, gravity, 0);
+
+      // Leave intermittent embers on the exact same ballistic arc as
+      // the GPU strip. No per-frame emitters or moving lights.
+      let n = 0;
+      this.pool.spawn(19, (i) => {
+        const t = (life * n++) / 20;
+        if (!t) {
+          this.pool.set(
+            i,
+            p.x,
+            p.y,
+            p.z,
+            vx,
+            vy,
+            vz,
+            3,
+            2.25,
+            1.35,
+            time,
+            life,
+            crest ? 0.57 : 0.38,
+            gravity,
+            drag,
+            0,
+          );
+          return;
+        }
+        const k = -Math.expm1(-drag * t) / drag;
+        const y = p.y + vy * k - (9.81 * gravity * (t - k)) / drag;
+        this.pool.set(
+          i,
+          p.x + vx * k,
+          y,
+          p.z + vz * k,
+          (Math.random() - 0.5) * 1.3,
+          0.18,
+          (Math.random() - 0.5) * 1.3,
+          2,
+          0.72,
+          0.16,
+          time + t,
+          0.36 + Math.random() * 0.38,
+          y < 0.1 ? 0 : crest ? 0.16 : 0.11,
+          0.31,
+          1.5,
+          11,
+        );
+      });
+    }
+  }
   jetStep(dt) {
     const t = this.age;
     // Roll into an inclined loop. Positive pitch rotates local -Z upward.
@@ -417,7 +515,8 @@ export class Flyer {
   boomerangStep(dt, ix) {
     const p = this.root.position,
       t = this.age;
-    let braking = 0;
+    let braking = 0,
+      catchBlend = 0;
     if (!this.returning) {
       const drive = smoothstep(0.61, 1.27, t);
       const pitch = this.pitch * (1 - smoothstep(0.08, 0.78, t)) + 0.21 * drive;
@@ -432,10 +531,11 @@ export class Flyer {
     } else {
       // Reacquire every frame. A raised empty palm wins over the waiting
       // position by the shoulder. Never steal a hand from another action.
-      const hand = ix.catchTarget(this.owner, this.dest);
+      const hand = ix.catchTarget(this.owner, this.dest, this.landing);
       temp.subVectors(this.dest, p);
       const d = temp.length();
-      if (hand && d < 0.23) {
+      if (hand) catchBlend = 1 - smoothstep(0.13, 1.72, d);
+      if (hand && d < 0.105) {
         ix.catchFlyer(this, hand);
         this.catches++;
         return;
@@ -459,6 +559,7 @@ export class Flyer {
       'YXZ',
     );
     this.root.rotateY(this.spin);
+    if (catchBlend > 0) this.root.quaternion.slerp(this.landing, catchBlend);
   }
   update(dt, time, ix) {
     if (this.state === 'idle' || this.state === 'held') return;
@@ -488,6 +589,7 @@ export class Flyer {
       if (this.boom) this.boomerangStep(h, ix);
       else this.jetStep(h);
       if (this.state !== 'air') return;
+      if (this.age < 0.14) this.root.quaternion.slerp(this.releasePose, 1 - smoothstep(0, 0.14, this.age));
       const stone = traceArch(last, p);
       const floor = (onLake(p.x, p.z) ? LAKE_Y : terrainHeight(p.x, p.z)) + 0.105;
       // A hard, low chuck skims the surface and climbs after ignition.
@@ -495,18 +597,20 @@ export class Flyer {
         p.y = floor;
         this.pitch = Math.max(this.pitch, 0.14);
       }
-      if (stone || this.camp.hitsTrailer(p) || p.y < floor) {
+      if (stone || this.camp.hitsStand(p) || p.y < floor) {
         if (stone) p.copy(stone.point).addScaledVector(stone.normal, 0.19);
         else if (p.y < floor) p.y = floor;
         else p.copy(last);
         if (!this.boom) return this.retire(time, true);
-        if (this.returning && (stone || this.camp.hitsTrailer(temp.copy(p).addScaledVector(this.vel, h)))) {
+        if (this.returning && (stone || this.camp.hitsStand(temp.copy(p).addScaledVector(this.vel, h)))) {
           // Pull up when the player has walked behind an obstruction.
           this.vel.set(0, 10, 0);
           p.y += 10 * h;
         } else this.vel.multiplyScalar(-0.45);
         this.returning = true;
       }
+      if (!this.boom && this.nextFlare < flares.length && this.age >= flares[this.nextFlare][0])
+        this.flarePair(time - (count - j - 1) * h);
       if (this.age >= ignition) this.wake.sample(this.age - ignition, this.root);
       if (this.age > (this.boom ? 10 : 6.62) || this.hover > 2.5) {
         if (this.boom) return this.reset();

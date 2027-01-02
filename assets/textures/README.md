@@ -1,7 +1,7 @@
 # Texture attributions
 
 - `bloom-camp.webp` is an original texture atlas generated with OpenAI ImageGen
-  for the Desert Bloom trailer. The aluminum, walnut, striped canvas, radio
+  for the Desert Bloom campsite. The aluminum, walnut, striped canvas, radio
   dial and cooler enamel share a single WebP texture.
 
 - `particles/` — Seven particle sprites (billowy smoke puffs `smoke_04/07/08`,

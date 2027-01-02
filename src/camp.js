@@ -1,9 +1,8 @@
-// The travelling Desert Bloom stand. Bake the furniture into two static
-// batches. The atlas carries the small detail, including the radio dial.
+// Fireside furniture and the flight toy cradles share one static batch. The atlas carries the small detail, including the radio dial.
 import * as T from 'three';
 import { terrainHeight } from './terrain.js';
 
-const metal = [0.006, .005, .487, .485], walnut = [.505, .005, .49, .49];
+const walnut = [.505, .005, .49, .49];
 const canvas = [.006, .507, .486, .485], radio = [.504, .502, .49, .244], enamel = [.51, .754, .478, .24];
 const silver = 0xd8d5c9, black = 0x27232a, red = 0xb82e1b, brass = 0xd6a163, ivory = 0xffebc4;
 const up = new T.Vector3(0, 1, 0);
@@ -109,92 +108,6 @@ export function propKit() {
   return { place, add, box, bar, face, surface, batch, origin };
 }
 
-function trailer(rack, decals) {
-  const k = propKit(), { add,box,bar,face,surface } = k;
-  // Cross sections run from the open galley to the rounded towing end.
-  const roof = [[.03,2.12],[-.36,2.32],[-.82,2.415],[-1.54,2.48],[-2.1,2.45],
-    [-2.54,2.32],[-2.93,2.06],[-3.23,1.69],[-3.41,1.24],[-3.45,.87],[-3.41,.58],[-3.34,.38]];
-  const line = u => roof[Math.round(u*(roof.length-1))];
-  const w = 1.16;
-  surface(roof.length-1, 6, (u,v) => {
-    const [z,y] = line(u);
-    return [(2*v-1)*w, y,z];
-  },silver,metal,.88);
-  box(0,.385,-1.61,2.35,.13,3.66,black,null,.6);
-  box(0,.42,.26,2.37,.13,.115,silver,null,.95);
-  box(0,1.3,-.44,2.29,1.82,.14,0x391f1a);
-  surface(8,6,(u,v)=>[(u-.5)*2.28,.46+1.78*v,-.363],0xffcc8a,walnut);
-  face(0,1.13,-.354,2.25,.042,brass,null,.7);
-  box(0,2.14,-.15,2.33,.28,.41,0x864323,walnut);
-  // Raised hatch. Give the ceiling its own warm veneer and a rolled edge.
-  const lid = (u,v) => [(u-.5)*2.46,2.23+.76*v-.51*v*v,.05+v*.89];
-  surface(6,6,lid,0xffc26e,walnut);
-  surface(6,6,(u,v)=>{const [x,y,z]=lid(u,v);return [x,y+.06,z];},silver,metal,.8);
-  box(0,2.51,.945,2.48,.073,.069,silver,null,.85);
-  box(0,2.52,.985,.26,.042,.038,black,null,.7);
-  for(const x of [-.9,-.45,0,.45,.9]){
-    box(x,2.397,.46,.075,.095,.075,brass,null,.7);
-    add(new T.SphereGeometry(.063,9,6).scale(1,1.24,1).translate(x,2.32,.46),0xffb048,null,2);
-    add(new T.SphereGeometry(.044,8,5).translate(x,2.269,.46),0xfff5c1,null,2);
-  }
-  for (const side of [-1,1]) {
-    const x = side*w;
-    const g = new T.PlaneGeometry(1,1,roof.length-1,4);
-    const { position:p,uv } = g.attributes;
-    for(let i=0;i<p.count;i++){
-      const [z,top]=line(uv.getX(i)), y=.38+(top-.38)*uv.getY(i);
-      p.setXYZ(i,x,y,z);
-      uv.setXY(i,(.03-z)/3.5,(y-.38)/2.1);
-    }
-    g.computeVertexNormals();
-    add(g,0xf9f4ee,metal,.88);
-    box(side*1.141,1.215,-.154,.039,1.59,.4,0xdf9957,walnut);
-    for(let i=1;i<roof.length;i++){
-      const [z,y]=roof[i], [pz,py]=roof[i-1];
-      bar([x,py,pz],[x,y,z],.023,silver);
-    }
-    box(x,1.25,.03,.058,1.77,.065,silver,null,.7);
-    box(x,1.00,.069,.044,.89,.018,red);
-    box(side*1.085,.54,.287,.142,.093,.053,0xc5311b,null,.6);
-    bar([x,1.71,.08],[1.21*side,2.47,.8],.016,silver);
-    bar([x,1.71,.08],[1.19*side,2.13,.48],.027,black);
-    for(let i=0;i<5;i++)bar(lid((side+1)/2,i/5),lid((side+1)/2,(i+1)/5),.049,silver);
-    // A folded curtain behind the side window, with a metal gasket.
-    for (const [r,dist,color] of [[.414,.009,black],[.39,.024,silver],[.356,.036,black]]) {
-      add(new T.CircleGeometry(r,24).scale(1.18,.76,1).rotateY(side*Math.PI/2).translate(x+side*dist,1.63,-1.77),color,null,.59);
-    }
-    const curtain = new T.CircleGeometry(.322,36).scale(1.18,.76,1);
-    const ink = curtain.attributes.position;
-    for(let i=0;i<ink.count;i++) ink.setZ(i,.01*Math.sin(ink.getX(i)*62));
-    curtain.computeVertexNormals();
-    add(curtain.rotateY(side*Math.PI/2).translate(x+.056*side,1.63,-1.77),0xffa14c,walnut,2);
-    for (const dz of [-.26,-.14,0,.14,.26]) {
-      const h = Math.sqrt(1-(dz/.38)**2)*.245;
-      bar([x+.067*side,1.63-h,-1.77+dz],[x+.067*side,1.63+h,-1.77+dz],.01,0x60311c,0,4);
-    }
-    // Whitewalls, hubs and curved mudguards.
-    const wheel=(r,width,dx,color,shine)=>add(new T.CylinderGeometry(r,r,width,24)
-      .rotateZ(Math.PI/2).translate(side*(1.22+dx),.42,-1.7),color,null,shine);
-    wheel(.43,.28,0,0x15161c,.03);
-    wheel(.326,.03,.145,ivory,.12);
-    wheel(.265,.05,.17,red,.32);
-    wheel(.168,.066,.2,silver,.9);
-    surface(16,2,(u,v)=>[side*(1.14+.31*v),.42+.5*Math.sin(u*Math.PI),-1.7+.5*Math.cos(u*Math.PI)],silver,null,.92);
-    for (const z of [-3.02,.16]) {
-      bar([side,.38,z],[side*1.055,.033,z],.035,silver);
-      box(side*1.055,.023,z,.22,.052,.17,black);
-    }
-    bar([side*.94,.31,-3.25],[0,.31,-4.39],.06,black);
-    box(side*.98,.37,-.17,.23,.56,.41,0x70462e,walnut);
-    for(const z of [-1.7,-2.83,-.3]) {
-      const shadow = rack.localToWorld(new T.Vector3(side*.56,0,z));
-      decals.addStatic(shadow.x,shadow.z,1.42,1.32,.79);
-    }
-  }
-  bar([0,.31,-4.39],[0,.31,-4.58],.066,silver);
-  return k;
-}
-
 function chair(k,x,z,fire,decals) {
   const {box,bar,surface} = k;
   k.place(x,yAt(x,z),z,Math.atan2(fire.x-x,fire.z-z));
@@ -287,16 +200,10 @@ function pedestal(k,det) {
   box(0,.29,.239,.124,.021,.03,black);
 }
 
-// Keep teleport, planting and stick movement in agreement about the trailer.
-// Only clip an inward step. Room-scale tracking always belongs to the player.
-function inside(x,z) {
-  return (Math.abs(x)<1.46 && z> -3.67 && z<.80) || (Math.abs(x)<.72 && z> -4.77 && z<=-3.67);
-}
-
+// Clip artificial steps only. Room-scale tracking belongs to the player.
 export function buildCamp(scene,stand,fire,det,decals,obstacles) {
   const {rack,lamp} = stand;
   const mat = campMaterial(fire,lamp);
-  rack.add(trailer(rack,decals).batch('Desert Bloom · galley',mat));
   const k=propKit(), furnishings=[];
   for (const [x,z,r] of [[-2.98,2.75,.56],[-1.98,4.03,.56],[.55,2.16,.55]]) {
     decals.addStatic(x,z,.76,.68,.86);
@@ -327,16 +234,15 @@ export function campFootprint(rack,furnishings=[]) {
   const inv = rack.matrixWorld.clone().invert();
   function blocked(p) {
     local.copy(p).applyMatrix4(inv);
-    if(inside(local.x,local.z)) return true;
+    if(Math.abs(local.x)<1.33 && Math.abs(local.z-.075)<.64) return true;
     for(const b of furnishings) if((p.x-b.x)**2+(p.z-b.z)**2 < b.radius**2) return true;
     return false;
   }
   return {
     blocked,
-    hitsTrailer(p) {
+    hitsStand(p) {
       local.copy(p).applyMatrix4(inv);
-      return Math.abs(local.x)<1.31 && local.y<2.53 && local.z> -3.52 &&
-        (local.z<.06 || (local.y>2.2 && local.z<.97));
+      return Math.abs(local.x)<1.12 && local.y<1.14 && Math.abs(local.z-.075)<.45;
     },
     limitWalk(head,delta) {
       if (head.y>4 || Math.abs(head.x)>9 || Math.abs(head.z)>8 || blocked(head)) return;

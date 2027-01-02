@@ -90,8 +90,7 @@ test('landings exclude the stand, static obstacles, planted items and map edges'
   assert.equal(canLand(ix, new Vector3(2, 0, -1)), true);
   for (const p of [
     rack.position,
-    new Vector3(-2, 0, -5),
-    new Vector3(-2, 0, -6.4),
+    new Vector3(-2, 0, -2.37),
     new Vector3(0, 0, 2),
     new Vector3(0, 0, -4),
     new Vector3(TERRAIN_SIZE / 2, 0, 0),
@@ -100,20 +99,22 @@ test('landings exclude the stand, static obstacles, planted items and map edges'
   }
 });
 
-test('the rotated galley blocks a stick step without changing a tracked head pose', () => {
+test('the open counter blocks a stick step without changing a tracked head pose', () => {
   const rack = new Group();
   rack.rotation.y = Math.PI / 2;
   const camp = campFootprint(rack, [{ x: 2, z: 2, radius: .5 }]);
-  const head = new Vector3(.86, 1.65, 0);
+  const head = new Vector3(.76, 1.65, 0);
   const delta = new Vector3(-.08, 0, .05);
   camp.limitWalk(head, delta);
   assert.equal(delta.x, 0);
   assert.equal(delta.z, .05);
-  assert.equal(head.x, .86);
-  assert.equal(camp.blocked(new Vector3(-4.32,0,0)),true);
+  assert.equal(head.x, .76);
+  assert.equal(camp.blocked(new Vector3(-1,0,0)),false);
+  assert.equal(camp.blocked(new Vector3(-4.32,0,0)),false);
+  assert.ok(!camp.hitsStand(new Vector3(0,1.25,0)));
   assert.equal(camp.blocked(new Vector3(2,0,2)),true);
   // Leaning past a boundary must leave an escape route.
-  camp.limitWalk(head.set(.77,1.65,0), delta.set(.08,0,0));
+  camp.limitWalk(head.set(.69,1.65,0), delta.set(.08,0,0));
   assert.equal(delta.x, .08);
 });
 

@@ -12,6 +12,7 @@
 
 import * as THREE from 'three';
 import { actionFor, canLight, createPads, lightRow, readyCount, pickupPose, place, placeable, pointed, sand } from './sandbox.js';
+import { alignPalm, buildGlove, flexGlove, flyerGrip } from './grips.js';
 import { SPOT_NAMES } from './launch-console.js';
 import { Teleport, landRig } from './teleport.js';
 import { SkyPen } from './skywriting.js';
@@ -34,7 +35,8 @@ const _grabList = []; // grabbables() scratch — consumed synchronously
 
 const GRAB_RADIUS = 0.22;
 const HOVER_RADIUS = GRAB_RADIUS * 1.4; // "you could grab this" halo range
-const RING_N = 4;                // grip pose ring frames for throw velocity
+const RING_N = 10;               // enough for 65 ms of motion at 120 Hz
+const THROW_WINDOW = 0.065;
 const RELEASE_DEBOUNCE = 0.12;   // s the grip must stay open to count
 const PLANT_MAX_HEIGHT = 0.35;   // base must be this close to the ground
 const FLAME_LIGHT_RADIUS = 0.16; // capsule-to-fuse distance that catches
@@ -194,6 +196,20 @@ function grabDistance(item, point, outClosest = null) {
     if (outClosest && bp) outClosest.copy(bp);
     return best;
   }
+  if (item.flyer) {
+    item.root.worldToLocal(_segA.copy(point));
+    let best = Infinity;
+    for (const span of item.spans) {
+      span.closestPointToPoint(_segA, true, _segB);
+      const d = _segB.distanceToSquared(_segA);
+      if (d < best) {
+        best = d;
+        if (outClosest) outClosest.copy(_segB);
+      }
+    }
+    if (outClosest) item.root.localToWorld(outClosest);
+    return Math.sqrt(best);
+  }
   _segA.set(0, 0, 0);
   item.root.localToWorld(_segA);
   _segB.set(0, item.grabTop ?? ((item.grabY ?? 0.1) * 2), 0);
@@ -291,9 +307,10 @@ export class Interactions {
 
   // Resolve the catch in world space, including any room-scale movement
   // since launch. The throwing hand has first refusal, then the other hand.
-  catchTarget(owner, out) {
+  catchTarget(owner, out, rotation) {
     if (this.desktop?.enabled && !this.desktop.held) {
       this.desktop.handAnchor.getWorldPosition(out);
+      this.desktop.handAnchor.getWorldQuaternion(rotation);
       return this.desktop;
     }
     const eye = this.camera.getWorldPosition(_v4);
@@ -301,8 +318,12 @@ export class Interactions {
       for (let i=-1;i<this.hands.length;i++) {
         const hand = i<0 ? owner : this.hands[i];
         if (!hand?.gamepad || hand.held || hand.plunger || hand.painting || hand.pen.active) continue;
-        hand.grip.localToWorld(out.set(0,.067,-.092));
-        if (out.y>=eye.y-.48 && Math.hypot(out.x-eye.x,out.z-eye.z)>.18) return hand;
+        hand.grip.getWorldPosition(out);
+        if(out.y<eye.y-.48 || Math.hypot(out.x-eye.x,out.z-eye.z)<.18) continue;
+        flyerGrip(true,hand.handedness,out,rotation);
+        hand.palm.localToWorld(out);
+        rotation.premultiply(hand.palm.getWorldQuaternion(_q1));
+        return hand;
       }
     }
     this.camera.getWorldDirection(out);
@@ -313,10 +334,11 @@ export class Interactions {
   }
 
   catchFlyer(item,hand) {
-    if (!this.grab(item,hand.grip??hand.handAnchor,hand)) return;
+    if (!this.grab(item,hand.palm??hand.handAnchor,hand)) return;
     hand.held=item;
     if (hand===this.desktop) {
       item.root.position.set(0,0,0);
+      item.root.quaternion.identity();
       hand.follow=null;
     } else {
       hand._releaseTimer=-1;
@@ -331,14 +353,14 @@ export class Interactions {
     if (item.holder) return false;
     item.holder = holderTag;
     if (item.flyer) {
-      item.grab(holderObject);
+      item.grab(holderObject,holderTag.handedness);
       this.audio.play('knock',grabCenter(item,_v1),{gain:.45,rate:1.7});
       return true;
     }
     if (item.orb) {
       item.state = 'held';
       holderObject.add(item.root);
-      item.root.position.set(0, 0.046, -0.045);
+      item.root.position.set(holderTag.handedness === 'left' ? .075 : -.075, .017, -.075);
       item.root.quaternion.identity();
       this.audio.play('knock', grabCenter(item, _v1), { gain: 0.45, rate: 1.52 });
       return true;
@@ -607,29 +629,6 @@ export class Interactions {
 // ---------------------------------------------------------------------------
 // XR hand (one controller)
 
-function buildControllerVisual(handedness) {
-  const group = new THREE.Group();
-  const body = new THREE.Mesh(
-    new THREE.CapsuleGeometry(0.022, 0.07, 3, 8),
-    // smooth dark plastic, like the real controller in your hand
-    new THREE.MeshStandardMaterial({ color: 0x2a2d38, roughness: 0.4, metalness: 0.1, envMapIntensity: 0.8 }),
-  );
-  body.rotation.x = Math.PI / 2.6;
-  group.add(body);
-  const ring = new THREE.Mesh(
-    new THREE.TorusGeometry(0.042, 0.007, 6, 18),
-    new THREE.MeshStandardMaterial({
-      color: 0x11131a, roughness: 0.5,
-      emissive: handedness === 'left' ? 0x2f6fff : 0xff7a30,
-      emissiveIntensity: 0.35,
-    }),
-  );
-  ring.rotation.x = Math.PI / 2.6;
-  ring.position.z = -0.02;
-  group.add(ring);
-  return group;
-}
-
 export class XRHand {
   constructor(index, interactions) {
     this.ix = interactions;
@@ -642,6 +641,8 @@ export class XRHand {
     interactions.player.add(this.pointer);
     this.grip = renderer.xr.getControllerGrip(index);
     this.grip.name = `grip${index}`;
+    this.palm = new THREE.Group();
+    this.grip.add(this.palm);
     interactions.player.add(this.grip);
     this.held = null;
     this.gamepad = null;
@@ -683,9 +684,11 @@ export class XRHand {
       this._displayIndex = -1;
       this.handedness = e.data.handedness;
       if (!this.visual) {
-        this.visual = buildControllerVisual(this.handedness);
-        this.grip.add(this.visual);
+        this.visual = buildGlove();
+        this.palm.add(this.visual);
       }
+      this.visual.scale.x = this.handedness === 'left' ? -1 : 1;
+      for (const pose of this._ring) pose.t = -1;
     });
     this.grip.addEventListener('disconnected', () => {
       if (this.handedness === 'right') this.ix.teleport.cancel();
@@ -905,9 +908,10 @@ export class XRHand {
           this.ix.audio.play('rustle', grabCenter(best, _v2), { gain: 0.8, refDistance: 0.8 });
         }
       }
-      if (this.ix.grab(best, this.grip, this, _v3.copy(gripPos))) {
+      alignPalm(this.palm, this.grip, this.pointer);
+      if (this.ix.grab(best, this.palm, this, _v3.copy(gripPos))) {
         this.held = best;
-        if (distant && !best.orb && !best.flyer) pickupPose(best, this.grip, this.ix.camera);
+        if (!best.orb && !best.flyer) pickupPose(best, this.palm, this.ix.camera, !distant);
         this.triggerHeld = fromTrigger;
         this.pulse(0.35, 45, 2);
       }
@@ -1002,10 +1006,10 @@ export class XRHand {
         tex.colorSpace = THREE.SRGBColorSpace;
         this.tag = new THREE.Sprite(new THREE.SpriteMaterial({map:tex,depthWrite:false,toneMapped:false}));
         this.tag.scale.set(0.17,0.05,1);
-        this.grip.add(this.tag);
+        this.palm.add(this.tag);
       }
       const effect = EFFECTS[director.index];
-      this.visual.children[1].material.emissive.set(effect.a);
+      this.visual.indicator.set(effect.a);
       const tex = this.tag.material.map;
       const ctx = tex.image.getContext('2d');
       ctx.clearRect(0,0,512,152);
@@ -1033,7 +1037,7 @@ export class XRHand {
         right ? '↑ Travel   A Next   B Show' : 'X Back   Y ' + action + '   Grip Draw';
       ctx.fillText(label,256,121,490);
       tex.needsUpdate = true;
-      this.tag.position.set((right ? 1 : -1) * (this.held?.flyer ? .245 : this.held?.orb ? 0.175 : 0.095), 0.06, 0);
+      this.tag.position.set((right ? 1 : -1)*.092,-.11,.009);
       this._displayTime = this._displayIndex === -1 ? 7 : 2.4;
       this._displayIndex = director.index;
       this._displayMode = director.mode;
@@ -1046,7 +1050,7 @@ export class XRHand {
 
   // merged grip edge from squeeze events, the trigger, and the analog value.
   // engaging cancels a pending release (that's the flutter save); letting go
-  // snapshots the throw immediately but confirms after the debounce.
+  // only debounces slow releases, so a fast toss leaves at the wrist.
   _gripEdge(down, fromTrigger = false) {
     if (down) {
       this._releaseTimer = -1;
@@ -1074,7 +1078,8 @@ export class XRHand {
       this._snapshotThrow();
       // A toss starts at the release pose. Waiting for grip debounce
       // moves the ball past the rim on a fast underhand swing.
-      if (this.held.orb || this.held.flyer) this._confirmRelease();
+      const swinging = this._throwValid && this._throwVel.lengthSq() > 1.5 ** 2;
+      if (this.held.orb || this.held.flyer || swinging) this._confirmRelease();
       else this._releaseTimer = RELEASE_DEBOUNCE;
     }
   }
@@ -1120,13 +1125,22 @@ export class XRHand {
     let oldest = newest;
     for (let i = 2; i <= RING_N; i++) {
       const e = ring[(this._ringHead + RING_N - i) % RING_N];
-      if (e.t < 0 || newest.t - e.t > 0.2) break;
+      const elapsed = newest.t - e.t;
+      if (e.t < 0 || elapsed > 0.2 || (elapsed > THROW_WINDOW && oldest !== newest)) break;
       oldest = e;
     }
     const span = newest.t - oldest.t;
-    if (span < 0.004) return;
-    // slight overdrive — vr throws always read weaker than they felt
-    this._throwVel.subVectors(newest.p, oldest.p).multiplyScalar(1.15 / span);
+    const facing = this.ix.player.quaternion;
+    if (span < 0.004) {
+      if (!this.grip.hasLinearVelocity) return;
+      this._throwVel.copy(this.grip.linearVelocity).clampLength(0,14).applyQuaternion(facing);
+      this._throwAng.set(0,0,0);
+      this._throwValid = true;
+      return;
+    }
+    // Work in tracking space, then turn the result once. A snap turn,
+    // teleport or walking stick motion should never kick the object.
+    this._throwVel.subVectors(newest.p, oldest.p).multiplyScalar(1.15 / span).applyQuaternion(facing);
     const sp = this._throwVel.length();
     if (sp > 14) this._throwVel.multiplyScalar(14 / sp); // tracking-glitch guard
     // angular velocity from the quaternion delta over the same window
@@ -1137,7 +1151,7 @@ export class XRHand {
     const ang = 2 * Math.acos(w);
     if (s > 1e-4 && ang > 1e-4) {
       this._throwAng.set(_qA.x / s, _qA.y / s, _qA.z / s)
-        .multiplyScalar(Math.min(ang / span, 25));
+        .multiplyScalar(Math.min(ang / span, 25)).applyQuaternion(facing);
     } else {
       this._throwAng.set(0, 0, 0);
     }
@@ -1223,12 +1237,13 @@ export class XRHand {
   }
 
   update(dt) {
+    alignPalm(this.palm, this.grip, this.pointer);
     // record the grip pose for throw velocity (cheap, runs even off-stick)
     const rec = this._ring[this._ringHead];
     this._ringHead = (this._ringHead + 1) % RING_N;
     rec.t = performance.now() * 0.001;
-    this.grip.getWorldPosition(rec.p);
-    this.grip.getWorldQuaternion(rec.q);
+    rec.p.copy(this.grip.position);
+    rec.q.copy(this.grip.quaternion);
 
     if (this.plunger) this.plunger.dragTo(this.grip.getWorldPosition(_v1), this);
     if (this.held && this.held.holder !== this) {
@@ -1264,6 +1279,7 @@ export class XRHand {
         this.pen.cancel();
       } else this.pen.draw(this.aim.ray.direction);
     }
+    flexGlove(this.visual, this.held, this.plunger, gp, dt);
     this._updateHover();
     this._updateDirector(gp,dt);
 

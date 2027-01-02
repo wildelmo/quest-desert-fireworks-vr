@@ -179,6 +179,15 @@ try {
       await step();
       const held = r.held===toy && !interactions.ghost.visible;
       await lookAt(new THREE.Vector3(1,6,-26));
+      const weights=r.visual.getObjectByName('Flight glove').morphTargetInfluences;
+      if (toy === jet) {
+        const nose=jet.root.getWorldDirection(new THREE.Vector3());
+        checks.jetGrip=nose.dot(r.pointer.getWorldDirection(new THREE.Vector3()))>.999 && weights[2]>.7;
+      } else {
+        const band=boom.root.localToWorld(new THREE.Vector3(-.245,0,.11));
+        const pinch=r.palm.localToWorld(new THREE.Vector3(0,.038,-.053));
+        checks.tipGrip=band.distanceTo(pinch)<.001 && weights[1]>.7;
+      }
       await select();
       await button(right,1,0);
       await step();

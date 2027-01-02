@@ -282,7 +282,7 @@ export function buildStand(scene) {
       }
     });
   }
-  // A warm row of inset lamps and the five bulbs under the hatch.
+  // Keep the bulbs at shelf height so the skyline stays clear.
   for (let i = -9; i <= 9; i++) {
     post(brass, i * 0.106, 1.068, -0.294, 0.024, 0.026);
     bead(bulb, i * 0.106, 1.096, -0.294, 0.02);
@@ -302,10 +302,8 @@ export function buildStand(scene) {
     depthWrite: false,
   });
   for (let i = -9; i <= 9; i++) part(glints, new THREE.PlaneGeometry(0.16, 0.16), i * 0.106, 1.096, -0.268);
-  for (const x of [-.9,-.45,0,.45,.9])
-    part(glints, new THREE.PlaneGeometry(.62,.62), x, 2.31, .54);
-  const lamp = new THREE.PointLight(0xffc074, 2, 0, 1.8);
-  lamp.position.copy(rack.localToWorld(new THREE.Vector3(-.18, 2.12, .48)));
+  const lamp = new THREE.PointLight(0xffc681, 1.65, 0, 1.8);
+  lamp.position.copy(rack.localToWorld(new THREE.Vector3(-.12, 1.39, .82)));
   scene.add(lamp);
   // Rack for the hand torch.
   post(wood, 1.09, 0.32, 0.39, 0.054, 0.67);
@@ -359,7 +357,7 @@ export function buildStand(scene) {
     }
     v.needsUpdate = true;
     cloth.computeVertexNormals();
-    lamp.intensity = 3.45 + Math.sin(9 * time) * 0.08;
+    lamp.intensity = 1.65 + Math.sin(9 * time) * 0.08;
   }
   for (const [m, geos] of batches) {
     const batch = mesh(rack, mergeGeometries(geos), m, 0, 0, 0);
